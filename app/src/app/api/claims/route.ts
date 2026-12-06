@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { authConfigured, getViewer } from "@/lib/auth";
+import { authConfigured, getViewer, sameOrigin } from "@/lib/auth";
 import { CLAIM_HOLD_MS, MAX_CLAIMS_PER_PERSON, getClaimStore, type ClaimRecord } from "@/lib/claims";
 import { callMcpTool } from "@/lib/mcp";
 
@@ -20,29 +20,21 @@ function parseRegistryId(v: unknown): number | null {
   return Number.isInteger(n) && n > 0 ? n : null;
 }
 
-/** Cookies ride along on cross-site form posts; a write must come from this site's own pages. */
-function sameOrigin(req: Request): boolean {
-  const origin = req.headers.get("origin");
-  if (!origin) return false;
-  try {
-    const host = req.headers.get("x-forwarded-host") || req.headers.get("host");
-    return new URL(origin).host === host;
-  } catch {
-    return false;
-  }
-}
-
-/** The gift must be on the registry's list of gifts still available, as MyRegistry reports it now. */
-async function findAvailableGift(registryId: number, giftId: string) {
+/**
+ * The registry's gifts still available, as MyRegistry reports them right now (not the cached list the
+ * page was drawn from, which can be minutes old). Throws when MyRegistry gives no list, so an outage
+ * is never mistaken for "that gift is gone".
+ */
+async function availableGifts(registryId: number): Promise<Record<string, unknown>[]> {
   const res = await callMcpTool(
     "myregistry",
     "list_gifts_registry",
     { registryId, purchaseStatus: "available" },
-    { useCache: true }
+    { useCache: true, forceRefresh: true }
   );
   const container = (res.structured.data as Record<string, unknown> | undefined) ?? res.structured;
-  const gifts = Array.isArray(container.gifts) ? (container.gifts as Record<string, unknown>[]) : [];
-  return gifts.find((g) => String(g.giftId) === giftId && !g.isUnavailable) ?? null;
+  if (!Array.isArray(container.gifts)) throw new Error("MyRegistry did not return the gift list. Try again.");
+  return (container.gifts as Record<string, unknown>[]).filter((g) => !g.isUnavailable);
 }
 
 /** Only ever send a donor to MyRegistry's own purchase page. */
@@ -103,7 +95,8 @@ export async function POST(req: Request) {
     if ("fail" in ctx) return ctx.fail;
     const { store, viewer, registryId, giftId } = ctx;
 
-    const gift = await findAvailableGift(registryId, giftId);
+    const gifts = await availableGifts(registryId);
+    const gift = gifts.find((g) => String(g.giftId) === giftId);
     if (!gift) {
       return NextResponse.json(
         { error: "That gift is no longer on the list of available gifts" },
@@ -116,14 +109,21 @@ export async function POST(req: Request) {
       giftId,
       userId: viewer.id,
       name: viewer.displayName,
-      email: viewer.email,
       claimedAt: new Date(now).toISOString(),
       expiresAt: new Date(now + CLAIM_HOLD_MS).toISOString(),
     };
-    const winner = await store.claim(registryId, mine, MAX_CLAIMS_PER_PERSON);
+    let winner = await store.claim(registryId, mine, MAX_CLAIMS_PER_PERSON);
+    if (winner === "limit") {
+      // Gifts this person already bought have left the available list; their holds should not block a new claim.
+      const available = new Set(gifts.map((g) => String(g.giftId)));
+      const held = Object.values(await store.list(registryId)).filter((c) => c.userId === viewer.id);
+      const bought = held.filter((c) => !available.has(c.giftId));
+      for (const c of bought) await store.release(registryId, c.giftId, viewer.id);
+      if (bought.length > 0) winner = await store.claim(registryId, mine, MAX_CLAIMS_PER_PERSON);
+    }
     if (winner === "limit") {
       return NextResponse.json(
-        { error: `You can hold ${MAX_CLAIMS_PER_PERSON} gifts at a time. Buy or release one first.` },
+        { error: `You are holding ${MAX_CLAIMS_PER_PERSON} gifts. Release one, or wait for a hold to end.` },
         { status: 409 }
       );
     }
