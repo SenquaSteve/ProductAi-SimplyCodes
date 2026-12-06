@@ -75,7 +75,9 @@ export async function GET(req: Request) {
     });
 
     // Resolve domains in parallel for the top 20 items (fast + avoids hammering 68 redirect URLs)
-    const topSlice = classified.slice(0, 24);
+    // Show every Axioms-covered gift (cameras, printers and cookware sort after the toys), at least 24 in all.
+    const coveredTotal = classified.filter((c) => c.cls.covered).length;
+    const topSlice = classified.slice(0, Math.min(Math.max(24, coveredTotal), 48));
     const resolvedDomains = await Promise.all(
       topSlice.map((entry) => resolveGiftDomain(entry.raw))
     );

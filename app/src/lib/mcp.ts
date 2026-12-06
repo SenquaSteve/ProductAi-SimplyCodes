@@ -111,6 +111,8 @@ async function rawRpc(
     headers,
     body: JSON.stringify(body),
     cache: "no-store",
+    // Fail fast instead of hanging the page when an upstream MCP server stalls.
+    signal: AbortSignal.timeout(method === "tools/call" ? 20000 : 10000),
   });
 
   const sid =
@@ -299,8 +301,13 @@ export function inferKnownCategorySlug(text: string): string | undefined {
   if (/\brunning shoe|fresh foam|\brunner\b|hoka|brooks|pegasus/.test(q)) {
     return "running-shoes";
   }
-  if (/\bshoe|sneaker|jordan|slide|adilette|boot\b|loafer|sandal/.test(q)) {
-    return "footwear";
+  // Axioms serves no "footwear" shelf (it answers shelf_not_served). Slides, sandals and boots
+  // have no shelf at all; sneakers are filed by Axioms under running-shoes (alias "sneakers").
+  if (/\b(slides?|slide-in|sandals?|adilette|boots?|loafers?)\b/.test(q)) {
+    return undefined;
+  }
+  if (/sneaker|\bjordan\b|\bshoes?\b/.test(q)) {
+    return "running-shoes";
   }
   if (
     /(serum|retinol|moisturi|cleanser|sunscreen|spf|body renewal|skincare|lotion|exfoli)/.test(
@@ -340,10 +347,16 @@ export function inferKnownCategorySlug(text: string): string | undefined {
   if (/\biphone|galaxy s|pixel \d|smartphone(?! printer)/.test(q)) {
     return "phones";
   }
-  if (
-    /(mouse|printer|instax|speaker|camera|polaroid|keyboard|smartwatch)/.test(q)
-  ) {
-    return "electronics";
+  // Axioms serves no generic "electronics" shelf (shelf_not_served); use the specific shelves it has.
+  if (/\bprinter\b/.test(q)) return "printers";
+  if (/\bcamera\b/.test(q)) return "cameras";
+  if (/smartwatch|apple watch/.test(q)) return "smartwatches";
+  if (/cookware|pots and pans|\bskillet\b/.test(q)) return "cookware";
+  if (/stand(ing)?[ -]up desk|standing desk/.test(q)) return "standing-desks";
+  if (/shoulder bag|handbag|\btote\b|\bwallet\b/.test(q)) return "bags-wallets";
+  if (/earring|necklace|bracelet/.test(q)) return "jewelry";
+  if (/\bhair (styling|clay|care|mask|oil)|shampoo|conditioner/.test(q)) {
+    return "hair-care";
   }
   if (
     /(toy|lego|melissa|doug|wooden|kitchen set|playset|doll|plush|stem kit|blocks|fat brain|duplo|magnatiles|play-doh)/.test(

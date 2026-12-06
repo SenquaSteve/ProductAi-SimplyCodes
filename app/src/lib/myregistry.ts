@@ -120,6 +120,46 @@ const CATEGORY_METADATA: Record<
     sampleClaim: "Active noise cancelling headphones damage hearing more than passive headphones.",
     tag: "Headphones",
   },
+  printers: {
+    question: "gift photo printer for a teen, running costs and print quality",
+    sampleClaim: "Inkjet printers cost more per page than laser printers.",
+    tag: "Printers",
+  },
+  cameras: {
+    question: "gift instant camera for a teen, film cost and photo quality",
+    sampleClaim: "More megapixels means better photos.",
+    tag: "Cameras",
+  },
+  smartwatches: {
+    question: "gift smartwatch for a teen, battery life and tracking accuracy",
+    sampleClaim: "Smartwatch calorie counts are accurate.",
+    tag: "Smartwatches",
+  },
+  cookware: {
+    question: "gift cookware set for a family, durability and coating safety",
+    sampleClaim: "Nonstick pans are unsafe to cook with.",
+    tag: "Cookware",
+  },
+  "standing-desks": {
+    question: "gift standing desk for a student, stability and real health benefit",
+    sampleClaim: "Standing desks burn significantly more calories than sitting.",
+    tag: "Standing Desks",
+  },
+  "bags-wallets": {
+    question: "gift everyday bag for a teen, materials and durability",
+    sampleClaim: "Genuine leather is the highest grade of leather.",
+    tag: "Bags",
+  },
+  jewelry: {
+    question: "gift earrings for a teen with sensitive ears, plating and allergy risk",
+    sampleClaim: "Gold-plated jewelry is safe for people with nickel allergies.",
+    tag: "Jewelry",
+  },
+  "hair-care": {
+    question: "gift hair styling product for a teen, hold versus hair health",
+    sampleClaim: "Sulfate-free shampoo is better for your hair.",
+    tag: "Hair Care",
+  },
   toys: {
     question: "durability, repeat play value, and avoiding holiday plastic hype",
     sampleClaim: "Battery-powered talking toys teach language faster than open-ended wooden toys.",
@@ -160,7 +200,16 @@ const CATEGORY_METADATA: Record<
 export function classifyGiftForAxioms(title: string) {
   const slug = inferKnownCategorySlug(title);
   if (slug && CATEGORY_METADATA[slug]) {
-    const meta = CATEGORY_METADATA[slug];
+    // Sneakers ride on the running-shoes shelf (Axioms' own alias); say so instead of calling them running shoes.
+    const isSneaker =
+      slug === "running-shoes" && !/running shoe|fresh foam|\brunner\b|hoka|brooks|pegasus/i.test(title);
+    const meta = isSneaker
+      ? {
+          question: "gift sneakers for a teen, comfort and durability",
+          sampleClaim: "Suede sneakers are less durable than leather sneakers.",
+          tag: "Sneakers · running-shoe research",
+        }
+      : CATEGORY_METADATA[slug];
     return {
       covered: true,
       categorySlug: slug,

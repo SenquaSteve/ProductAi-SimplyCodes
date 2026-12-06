@@ -276,6 +276,13 @@ export function RegistryCard({
   const isVerifiedOk = verdict === "VERIFIED_OK";
   const isConfidentNo = verdict === "CONFIDENT_NO";
 
+  // "Pay less only where it's proven": drop codes that failed every recorded checkout test.
+  const allOffers = checkout?.offers ?? [];
+  const shownOffers = allOffers.filter(
+    (o) => !(o.success_rate === 0 && (o.checkout_tests ?? o.attempts ?? 0) > 0)
+  );
+  const hiddenOffers = allOffers.length - shownOffers.length;
+
   return (
     <article
       className={`flex flex-col rounded-2xl border bg-white transition-all ${
@@ -652,9 +659,16 @@ export function RegistryCard({
                 </div>
               )}
 
-              {checkout.offers.length > 0 ? (
+              {hiddenOffers > 0 && (
+                <div className="text-[11px] text-stone-500">
+                  {hiddenOffers} more code{hiddenOffers > 1 ? "s" : ""} hidden: 0% success in
+                  SimplyCodes&apos; checkout tests. No proof, no promise.
+                </div>
+              )}
+
+              {shownOffers.length > 0 ? (
                 <div className="space-y-2">
-                  {checkout.offers.map((offer) => {
+                  {shownOffers.map((offer) => {
                     const ratePct =
                       typeof offer.success_rate === "number"
                         ? Math.round(offer.success_rate * 100)
