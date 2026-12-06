@@ -4,20 +4,14 @@ import { useState } from "react";
 import {
   AlertTriangle,
   BadgeCheck,
-  BookOpen,
   Check,
   ChevronDown,
   ChevronUp,
   ExternalLink,
-  Gift,
   HeartHandshake,
   Loader2,
-  Scale,
-  Search,
   ShieldAlert,
   ShieldCheck,
-  Sparkles,
-  Tag,
   ThumbsDown,
   ThumbsUp,
 } from "lucide-react";
@@ -261,7 +255,7 @@ export function RegistryCard({
           outcome,
           issue: outcome === "failed" ? "invalid" : undefined,
           orderValue: item.estimatedPrice,
-          notes: `Reported from Buy or Bye registry (${item.title.slice(0, 60)})`,
+          notes: `Reported from GiftForward (${item.title.slice(0, 60)})`,
         }),
       });
       const json = await res.json();
@@ -293,51 +287,8 @@ export function RegistryCard({
     >
       {/* Card Header */}
       <div className="p-5 pb-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--season-deep)] px-2.5 py-0.5 text-xs font-semibold text-white">
-              <Gift className="h-3 w-3 text-emerald-300" />
-              {item.childName} · {item.ageGroup}
-            </span>
-            <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-700">
-              {item.tag}
-            </span>
-            {item.axiomsCovered && (
-              <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
-                Axioms Covered
-              </span>
-            )}
-            {item.priority === "high" && (
-              <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700">
-                Top Wish
-              </span>
-            )}
-          </div>
-
-          <button
-            onClick={() => onToggleClaim(item.id)}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition ${
-              item.claimed
-                ? "bg-emerald-600 text-white hover:bg-emerald-700"
-                : "border border-stone-300 bg-white text-stone-700 hover:border-emerald-600 hover:text-emerald-800"
-            }`}
-          >
-            {item.claimed ? (
-              <>
-                <Check className="h-3.5 w-3.5" />
-                Claimed
-              </>
-            ) : (
-              <>
-                <HeartHandshake className="h-3.5 w-3.5" />
-                Claim Gift
-              </>
-            )}
-          </button>
-        </div>
-
         {/* Title, Thumbnail & Listed Price */}
-        <div className="mt-3 flex items-start gap-3">
+        <div className="flex items-start gap-3">
           {item.imageUrl && (
             // eslint-disable-next-line @next/next/no-img-element
             <img
@@ -357,7 +308,7 @@ export function RegistryCard({
                     ${item.estimatedPrice}
                   </div>
                   {item.priceSourceLabel && (
-                    <div className="text-[10px] text-stone-400">
+                    <div className="text-[11px] text-stone-500">
                       {item.priceSourceLabel}
                     </div>
                   )}
@@ -365,149 +316,118 @@ export function RegistryCard({
               )}
             </div>
             <p className="mt-1 text-xs leading-relaxed text-stone-600">
-              {item.wishNote}
+              {item.source === "myregistry"
+                ? `From ${item.merchantDisplay}${item.priority === "high" ? " · a top wish" : ""}`
+                : item.wishNote}
             </p>
           </div>
         </div>
 
-        {/* Live SimplyCodes Store Verification Strip (0 promo-cap spend) */}
-        <div className="mt-3.5 rounded-xl border border-stone-200/80 bg-stone-50/90 px-3.5 py-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="font-mono text-[11px] font-semibold text-stone-700">
-                {item.merchant}
+        {/* What SimplyCodes knows about this store (free lookup, no promo-cap spend) */}
+        <p className="mt-3 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-stone-600">
+          {verifyingMerchant && !verification ? (
+            <>
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              Checking {item.merchant} with SimplyCodes
+            </>
+          ) : isVerifiedOk ? (
+            <>
+              <BadgeCheck className="h-4 w-4 text-emerald-700" />
+              <span className="font-semibold text-emerald-800">
+                {verification?.workingCount ?? 0} working{" "}
+                {(verification?.workingCount ?? 0) === 1 ? "code" : "codes"} at {item.merchant}
               </span>
-              <span className="text-stone-300">•</span>
-              {verifyingMerchant && !verification ? (
-                <span className="inline-flex items-center gap-1 text-stone-500">
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                  Scanning SimplyCodes…
-                </span>
-              ) : isVerifiedOk ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-                  <BadgeCheck className="h-3.5 w-3.5" />
-                  SimplyCodes Verified · {verification?.workingCount ?? 0} working
-                  ({verification?.testedCount ?? 0} tests)
-                </span>
-              ) : isConfidentNo ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
-                  <ShieldAlert className="h-3.5 w-3.5" />
-                  0 Working Public Codes Confirmed ({verification?.testedCount ?? 0}{" "}
-                  tests)
-                </span>
-              ) : verification?.status === "refused" ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-stone-200 px-2 py-0.5 text-[11px] font-semibold text-stone-700">
-                  <AlertTriangle className="h-3 w-3" />
-                  {verification.refusal}
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 rounded-full bg-stone-200/90 px-2 py-0.5 text-[11px] font-semibold text-stone-700">
-                  <AlertTriangle className="h-3 w-3" />
-                  {verdict || "Unverified"} · No working rate asserted
-                </span>
-              )}
-            </div>
-
-            {verification?.lastVerifiedAt && (
-              <span className="text-[11px] text-stone-500">
-                Tested {formatDate(verification.lastVerifiedAt)}
+              <span>
+                · SimplyCodes, {verification?.testedCount ?? 0} tests
+                {verification?.lastVerifiedAt ? `, ${formatDate(verification.lastVerifiedAt)}` : ""}
               </span>
-            )}
-          </div>
-
-          {isConfidentNo && (
-            <p className="mt-1.5 text-[11px] text-amber-900/90">
-              <strong>No proof, no promise:</strong> SimplyCodes confirmed 0 active
-              public codes at {item.merchantDisplay}. Skip code hunting and check
-              live prices instead.
-            </p>
+            </>
+          ) : isConfidentNo ? (
+            <>
+              <ShieldAlert className="h-4 w-4 text-amber-700" />
+              <span className="font-semibold text-amber-900">No working codes at {item.merchant}</span>
+              <span>
+                · SimplyCodes, {verification?.testedCount ?? 0} tests
+                {verification?.lastVerifiedAt ? `, ${formatDate(verification.lastVerifiedAt)}` : ""}
+              </span>
+            </>
+          ) : (
+            <>
+              <AlertTriangle className="h-3.5 w-3.5 text-stone-500" />
+              <span>
+                {verification?.status === "refused" && verification.refusal
+                  ? verification.refusal
+                  : verification?.status === "error"
+                  ? `Could not reach SimplyCodes to check ${item.merchant}`
+                  : `SimplyCodes has not verified codes at ${item.merchant}`}
+              </span>
+            </>
           )}
-        </div>
+        </p>
 
-        {/* Interactive Action Row */}
+        {/* Three questions a donor asks, then the claim */}
         <div className="mt-3.5 flex flex-wrap items-center gap-2">
+          {(
+            [
+              ["truth", "Is it a good gift?", runTruthConsult],
+              ["deals", isVerifiedOk ? "Show working codes" : "Check for codes", runCheckoutResolve],
+              ["price", "Check the price", runLivePrice],
+            ] as const
+          ).map(([tab, label, run]) => (
+            <button
+              key={tab}
+              aria-expanded={activeTab === tab}
+              onClick={() => (activeTab === tab ? setActiveTab(null) : run())}
+              className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                activeTab === tab
+                  ? "bg-[var(--season-deep)] text-white"
+                  : "border border-stone-300 bg-white text-stone-800 hover:border-[var(--season-deep)]"
+              }`}
+            >
+              {label}
+              {activeTab === tab ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+            </button>
+          ))}
           <button
-            onClick={() =>
-              activeTab === "truth" ? setActiveTab(null) : runTruthConsult()
-            }
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-              activeTab === "truth"
-                ? "bg-indigo-700 text-white"
-                : "bg-indigo-50 text-indigo-800 hover:bg-indigo-100"
+            onClick={() => onToggleClaim(item.id)}
+            aria-pressed={item.claimed}
+            className={`ml-auto inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+              item.claimed
+                ? "bg-emerald-700 text-white hover:bg-emerald-800"
+                : "bg-[var(--season-accent)] text-white hover:brightness-110"
             }`}
           >
-            <BookOpen className="h-3.5 w-3.5" />
-            Is It a Good Gift?
-            {activeTab === "truth" ? (
-              <ChevronUp className="h-3.5 w-3.5" />
-            ) : (
-              <ChevronDown className="h-3.5 w-3.5" />
-            )}
-          </button>
-
-          <button
-            onClick={() =>
-              activeTab === "deals" ? setActiveTab(null) : runCheckoutResolve()
-            }
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-              activeTab === "deals"
-                ? "bg-[var(--season-deep)] text-white"
-                : isVerifiedOk
-                ? "bg-emerald-600 text-white hover:bg-emerald-700"
-                : "bg-stone-100 text-stone-700 hover:bg-stone-200"
-            }`}
-          >
-            <Tag className="h-3.5 w-3.5" />
-            {isVerifiedOk ? "Reveal Verified Codes" : "Check Codes / Verify"}
-            {activeTab === "deals" ? (
-              <ChevronUp className="h-3.5 w-3.5" />
-            ) : (
-              <ChevronDown className="h-3.5 w-3.5" />
-            )}
-          </button>
-
-          <button
-            onClick={() =>
-              activeTab === "price" ? setActiveTab(null) : runLivePrice()
-            }
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-              activeTab === "price"
-                ? "bg-amber-600 text-white"
-                : "bg-amber-50 text-amber-900 hover:bg-amber-100"
-            }`}
-          >
-            <Search className="h-3.5 w-3.5" />
-            Live Price
+            {item.claimed ? <Check className="h-3.5 w-3.5" /> : <HeartHandshake className="h-3.5 w-3.5" />}
+            {item.claimed ? "Claimed" : "Claim this gift"}
           </button>
         </div>
       </div>
 
       {/* Expandable Panel: Axioms Truth Graph (axioms_consult + axioms_check) */}
       {activeTab === "truth" && (
-        <div className="border-t border-indigo-100 bg-indigo-50/40 px-5 py-4">
+        <div className="border-t border-stone-200 bg-stone-50 px-5 py-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-950">
-              <ShieldCheck className="h-4 w-4 text-indigo-700" />
-              Axioms.ai Truth Graph · Donor Buying Rules
+            <div className="flex items-center gap-1.5 text-xs font-bold text-stone-900">
+              What the research says · Axioms
             </div>
             {truth?.category && (
-              <span className="rounded-full bg-indigo-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-indigo-800">
-                shelf: {truth.category} · {truth.corpus_epoch}
+              <span className="text-[11px] text-stone-500">
+                {truth.category} research{truth.corpus_epoch ? `, ${truth.corpus_epoch}` : ""}
               </span>
             )}
           </div>
 
           {loadingTruth ? (
-            <div className="mt-3 flex items-center gap-2 text-xs text-indigo-700">
+            <div className="mt-3 flex items-center gap-2 text-xs text-stone-600">
               <Loader2 className="h-4 w-4 animate-spin" />
-              Consulting https://mcp.axioms.ai/mcp (axioms_consult)…
+              Asking Axioms
             </div>
           ) : truth?.status === "ok" && truth.laws.length > 0 ? (
             <div className="mt-3 space-y-2">
               {truth.laws.slice(0, 3).map((law) => (
                 <div
                   key={law.id}
-                  className="rounded-xl border border-indigo-100 bg-white p-3 text-xs leading-relaxed text-stone-800"
+                  className="rounded-xl border border-stone-200 bg-white p-3 text-xs leading-relaxed text-stone-800"
                 >
                   <div className="mb-1 flex flex-wrap items-center gap-1.5">
                     <span
@@ -527,7 +447,7 @@ export function RegistryCard({
                 </div>
               ))}
               {truth.consultFocus && (
-                <p className="text-[11px] text-indigo-900/70">
+                <p className="text-[11px] text-stone-600">
                   <strong>Focus:</strong> {truth.consultFocus}
                 </p>
               )}
@@ -536,33 +456,31 @@ export function RegistryCard({
             <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
               <div className="flex items-center gap-1.5 font-semibold">
                 <AlertTriangle className="h-4 w-4 text-amber-700" />
-                Honest Fallback: Category Not Covered ({truth?.reason || "not_covered"})
+                Axioms has no research on this kind of gift
               </div>
               <p className="mt-1 leading-relaxed text-amber-900/90">
-                Axioms Truth Graph doesn&apos;t cover this category yet, so
-                Buy or Bye refuses to invent buying claims.
+                So there is no buying advice to show here. Nothing is made up to fill the gap.
               </p>
             </div>
           )}
 
           {/* Async Marketing Claim Verifier (axioms_check) */}
-          <div className="mt-3.5 rounded-xl border border-indigo-200/70 bg-white p-3">
-            <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold text-indigo-950">
-              <Scale className="h-3.5 w-3.5 text-indigo-700" />
-              Fact-Check a Product/Hype Claim (live axioms_check)
+          <div className="mt-3.5 rounded-xl border border-stone-200 bg-white p-3">
+            <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold text-stone-900">
+              Heard a claim about this? Check it
             </div>
             <form onSubmit={handleRunAxiomsCheck} className="flex flex-wrap gap-2">
               <input
                 type="text"
                 value={claimInput}
                 onChange={(e) => setClaimInput(e.target.value)}
-                placeholder="Paste a product or TikTok claim to grade…"
-                className="min-w-[180px] flex-1 rounded-lg border border-stone-300 px-2.5 py-1.5 text-xs focus:border-indigo-600 focus:outline-none"
+                placeholder="Type a claim to check"
+                className="min-w-[180px] flex-1 rounded-lg border border-stone-300 px-2.5 py-1.5 text-xs focus:border-[var(--season-deep)] focus:outline-none"
               />
               <button
                 type="submit"
                 disabled={checkingClaim || !claimInput.trim()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-800 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--season-deep)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--season-deeper)] disabled:opacity-50"
               >
                 {checkingClaim ? (
                   <>
@@ -570,7 +488,7 @@ export function RegistryCard({
                     Grading{checkPollCount > 0 ? ` (poll ${checkPollCount})` : "…"}
                   </>
                 ) : (
-                  "Check Claim"
+                  "Check claim"
                 )}
               </button>
             </form>
@@ -578,8 +496,8 @@ export function RegistryCard({
             {checkData && (
               <div className="mt-2.5 space-y-2">
                 {checkData.status === "pending" && (
-                  <p className="text-[11px] text-indigo-700">
-                    Decomposing claim and grading against Axioms Truth Graph (~15s)…
+                  <p className="text-[11px] text-stone-600">
+                    Checking the claim against the research. This takes about 15 seconds.
                   </p>
                 )}
                 {checkData.claims.map((c) => (
@@ -630,11 +548,10 @@ export function RegistryCard({
 
       {/* Expandable Panel: SimplyCodes Deals & Code Verifier */}
       {activeTab === "deals" && (
-        <div className="border-t border-emerald-100 bg-emerald-50/35 px-5 py-4">
+        <div className="border-t border-stone-200 bg-stone-50 px-5 py-4">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-950">
-              <BadgeCheck className="h-4 w-4 text-emerald-700" />
-              SimplyCodes Verified Deals · {item.merchant}
+            <div className="flex items-center gap-1.5 text-xs font-bold text-stone-900">
+              Promo codes at {item.merchant} · SimplyCodes
             </div>
             {checkout?.verifiedAt && (
               <span className="text-[11px] text-stone-500">
@@ -646,14 +563,14 @@ export function RegistryCard({
           {loadingCheckout ? (
             <div className="mt-3 flex items-center gap-2 text-xs text-emerald-800">
               <Loader2 className="h-4 w-4 animate-spin" />
-              Calling https://mcp.axioms.ai/mcp/deals (axioms_resolve_checkout)…
+              Asking SimplyCodes
             </div>
           ) : checkout ? (
             <div className="mt-3 space-y-3">
               {checkout.capsule && (
                 <div className="rounded-xl border border-emerald-200/80 bg-white p-3 text-xs leading-relaxed text-stone-700">
                   <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-emerald-700">
-                    SimplyCodes Proof Capsule
+                    SimplyCodes says
                   </div>
                   {checkout.capsule}
                 </div>
@@ -661,8 +578,8 @@ export function RegistryCard({
 
               {hiddenOffers > 0 && (
                 <div className="text-[11px] text-stone-500">
-                  {hiddenOffers} more code{hiddenOffers > 1 ? "s" : ""} hidden: 0% success in
-                  SimplyCodes&apos; checkout tests. No proof, no promise.
+                  {hiddenOffers} more code{hiddenOffers > 1 ? "s" : ""} left out because{" "}
+                  {hiddenOffers > 1 ? "they" : "it"} failed every checkout test.
                 </div>
               )}
 
@@ -702,8 +619,8 @@ export function RegistryCard({
                                 }`}
                               >
                                 {offer.verified
-                                  ? `Verified · ${ratePct ?? "?"}% working rate`
-                                  : "Unproven (0 recorded successes)"}
+                                  ? `Worked in ${ratePct ?? "?"}% of tests`
+                                  : "Not proven yet"}
                               </span>
                               {typeof offer.attempts === "number" && (
                                 <span>{offer.attempts} checkout tests</span>
@@ -723,17 +640,17 @@ export function RegistryCard({
                               rel="noopener noreferrer"
                               className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[var(--season-deep)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-900"
                             >
-                              Reveal Code
+                              Reveal code
                               <ExternalLink className="h-3 w-3" />
                             </a>
                           )}
                         </div>
 
                         <div className="mt-2.5 flex items-center justify-between border-t border-stone-100 pt-2 text-[11px] text-stone-500">
-                          <span>Used this at checkout? Report to SimplyCodes:</span>
+                          <span>Did it work at checkout?</span>
                           {reportState === "worked" || reportState === "failed" ? (
                             <span className="font-semibold text-emerald-700">
-                              Recorded ({reportState}) via report_code_outcome
+                              Thanks, reported to SimplyCodes
                             </span>
                           ) : (
                             <div className="flex items-center gap-1.5">
@@ -766,10 +683,10 @@ export function RegistryCard({
                 </div>
               ) : (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
-                  <strong>No verified public codes available right now.</strong>{" "}
+                  <strong>No proven codes for this store today.</strong>{" "}
                   {checkout.refusal
                     ? `(${checkout.refusal})`
-                    : "SimplyCodes confirmed no active revealable promo offers for this merchant today—no savings invented."}
+                    : "We would rather show nothing than a code that fails at checkout."}
                   {checkout.checkoutLink && (
                     <a
                       href={checkout.checkoutLink}
@@ -794,7 +711,7 @@ export function RegistryCard({
                     type="text"
                     value={promoInput}
                     onChange={(e) => setPromoInput(e.target.value)}
-                    placeholder={`Test any code at ${item.merchant} (e.g. HOLIDAY20)`}
+                    placeholder={`Have a code for ${item.merchant}? Test it`}
                     className="min-w-[180px] flex-1 rounded-lg border border-stone-300 px-2.5 py-1.5 text-xs focus:border-emerald-600 focus:outline-none"
                   />
                   <button
@@ -807,7 +724,7 @@ export function RegistryCard({
                     ) : (
                       <ShieldCheck className="h-3 w-3" />
                     )}
-                    Verify Code
+                    Test code
                   </button>
                 </form>
 
@@ -837,11 +754,10 @@ export function RegistryCard({
 
       {/* Expandable Panel: Gemini Live Price Search */}
       {activeTab === "price" && (
-        <div className="border-t border-amber-100 bg-amber-50/40 px-5 py-4">
+        <div className="border-t border-stone-200 bg-stone-50 px-5 py-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-amber-950">
-              <Sparkles className="h-4 w-4 text-amber-600" />
-              Live Retail Price Check (Google Search Grounding)
+            <div className="flex items-center gap-1.5 text-xs font-bold text-stone-900">
+              Price check · web search
             </div>
             {priceData?.modelUsed && (
               <span className="rounded-full bg-amber-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-900">
@@ -852,13 +768,13 @@ export function RegistryCard({
           {loadingPrice ? (
             <div className="mt-2.5 flex items-center gap-2 text-xs text-amber-800">
               <Loader2 className="h-4 w-4 animate-spin" />
-              Searching live December 2026 retail prices with Gemini 4 Neon…
+              Searching current prices
             </div>
           ) : priceData?.available ? (
             <div className="mt-2.5 space-y-2 text-xs text-stone-800">
               {priceData.estimatedPrice && (
                 <div className="inline-flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-emerald-800 shadow-2xs ring-1 ring-amber-200/80">
-                  Live Price Spotted: {priceData.estimatedPrice}
+                  Price found: {priceData.estimatedPrice}
                 </div>
               )}
               <p className="leading-relaxed">{priceData.summary}</p>

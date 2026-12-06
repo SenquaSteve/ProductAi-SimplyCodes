@@ -2,8 +2,6 @@
 
 import { useEffect, useState } from "react";
 
-type Season = "christmas" | "hanukkah";
-
 // First night (sundown) of Hanukkah by year. The eighth night is seven days later.
 const HANUKKAH_FIRST_NIGHT: Record<number, [number, number]> = {
   2026: [11, 4], // Dec 4, 2026
@@ -66,7 +64,7 @@ function Hanukkiah({ night }: { night: number }) {
 /** A string of lights: one bulb for each day left, up to 25. */
 function LightString({ days }: { days: number }) {
   const bulbs = Math.max(1, Math.min(days, 25));
-  const colors = ["var(--season-gold)", "#ffffff", "var(--season-accent-soft)"];
+  const colors = ["var(--season-gold)", "#e5566d", "var(--season-silver)", "#ffffff"];
   const width = 12 + bulbs * 11;
   return (
     <svg viewBox={`0 0 ${width} 40`} className="h-9 w-auto max-w-full" role="img" aria-label={`${days} days until Christmas`}>
@@ -82,63 +80,29 @@ function LightString({ days }: { days: number }) {
 }
 
 export default function SeasonBar() {
-  const [season, setSeason] = useState<Season | null>(null);
   const [today, setToday] = useState<Date | null>(null);
 
   // Runs in the browser only, so the server render never disagrees about the date.
-  useEffect(() => {
-    const now = new Date();
-    setToday(now);
-    const saved = window.localStorage.getItem("giftproof-season");
-    setSeason(saved === "christmas" || saved === "hanukkah" ? saved : hanukkahNight(now) > 0 ? "hanukkah" : "christmas");
-  }, []);
+  useEffect(() => setToday(new Date()), []);
 
-  useEffect(() => {
-    if (season) document.documentElement.dataset.season = season;
-  }, [season]);
-
-  function choose(next: Season) {
-    setSeason(next);
-    window.localStorage.setItem("giftproof-season", next);
-  }
-
-  if (!season || !today) return <div className="season-bar h-[60px]" aria-hidden="true" />;
+  if (!today) return <div className="season-bar h-[58px]" aria-hidden="true" />;
 
   const night = hanukkahNight(today);
   const days = daysUntilChristmas(today);
-  const first = HANUKKAH_FIRST_NIGHT[today.getFullYear()];
-  const message =
-    season === "hanukkah"
-      ? night > 0
-        ? `${ORDINALS[night - 1]} night of Hanukkah tonight. ${night < 8 ? `${8 - night} more ${8 - night === 1 ? "night" : "nights"} to give.` : "The last night to give."}`
-        : first
-        ? `Hanukkah begins at sundown on ${new Date(today.getFullYear(), first[0], first[1]).toLocaleDateString("en-US", { month: "long", day: "numeric" })}.`
-        : "Eight nights, eight chances to give."
-      : days === 0
-      ? "Merry Christmas. Every wish below is still open."
-      : `${days} ${days === 1 ? "day" : "days"} until Christmas. Every wish below is still open.`;
+  const hanukkah = night > 0 ? `${ORDINALS[night - 1]} night of Hanukkah` : null;
+  const christmas = days === 0 ? "Merry Christmas" : `${days} ${days === 1 ? "day" : "days"} until Christmas`;
 
   return (
     <div className="season-bar">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-2.5 sm:px-6">
+      <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-2.5 sm:px-6">
         <div className="flex min-w-0 items-center gap-4">
-          {season === "hanukkah" ? <Hanukkiah night={night} /> : <LightString days={days} />}
-          <p className="season-display text-[15px] leading-snug text-white">{message}</p>
+          {hanukkah && <Hanukkiah night={night} />}
+          <p className="season-display text-[15px] leading-snug text-white">
+            {hanukkah ? `${hanukkah}. ${christmas}.` : `${christmas}.`}
+          </p>
         </div>
-        <div role="group" aria-label="Holiday theme" className="flex shrink-0 rounded-full bg-white/12 p-0.5 text-xs font-semibold">
-          {(["christmas", "hanukkah"] as const).map((s) => (
-            <button
-              key={s}
-              type="button"
-              aria-pressed={season === s}
-              onClick={() => choose(s)}
-              className={`rounded-full px-3 py-1 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
-                season === s ? "bg-white text-[var(--season-deep)]" : "text-white/85 hover:text-white"
-              }`}
-            >
-              {s === "christmas" ? "Christmas" : "Hanukkah"}
-            </button>
-          ))}
+        <div className="hidden min-w-0 sm:block">
+          <LightString days={days} />
         </div>
       </div>
     </div>

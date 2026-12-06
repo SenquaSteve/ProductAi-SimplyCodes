@@ -52,7 +52,7 @@ export function McpTraceDrawer({ open, onClose, traces }: Props) {
         </div>
 
         <div className="border-b border-stone-200 bg-stone-50 px-5 py-3 text-xs leading-relaxed text-stone-600">
-          Live calls in <strong>Buy or Bye</strong> across{" "}
+          Live calls in <strong>GiftForward</strong> across{" "}
           <strong>3 MCP servers + Gemini 4 Neon</strong>:{" "}
           <code className="rounded bg-rose-100/80 px-1 py-0.5 text-[11px] text-rose-900">
             mcp.myregistry.com/mcp/v2
