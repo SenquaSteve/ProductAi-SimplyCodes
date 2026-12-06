@@ -294,21 +294,24 @@ export default function HomePage() {
       {/* Top Navigation */}
       <header className="sticky top-0 z-30 border-b border-stone-200/80 bg-[var(--season-paper)]/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center season-dark rounded-xl bg-[var(--season-deep)] text-white shadow-xs">
-              <Gift className="h-5 w-5 text-emerald-300" />
-            </div>
+          <div className="flex items-center gap-3">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/buy-or-bye-logo.jpg"
+              alt="Buy or Bye."
+              className="h-10 w-auto rounded-lg object-cover shadow-xs ring-1 ring-stone-200"
+            />
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-base font-extrabold tracking-tight text-stone-900">
-                  GiftProof
+                  Buy or Bye.
                 </span>
                 <span className="hidden rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-900 sm:inline">
-                  3 Live MCP Servers
+                  3 MCP Servers + Gemini 4 Neon
                 </span>
               </div>
               <p className="text-[11px] text-stone-500">
-                MyRegistry Live Lists × Axioms.ai Truth Graph × SimplyCodes Deals
+                Good deal? Buy. Bad deal? Bye. · MyRegistry × Axioms.ai × SimplyCodes × Gemini 4 Neon
               </p>
             </div>
           </div>
@@ -358,15 +361,16 @@ export default function HomePage() {
                   : "Westside Kids Holiday Giving Tree · Curated Toys & Baby Essentials"}
               </div>
               <h1 className="season-display mt-3 text-[28px] leading-[1.15] sm:text-4xl">
-                The right charity gift, with receipts—pay less only where
-                it&apos;s proven.
+                Good deal? Buy. Bad deal? Bye.
               </h1>
               <p className="mt-2 text-sm leading-relaxed text-emerald-100/85">
                 Reads real public charity wish lists live from{" "}
-                <strong className="text-white">MyRegistry MCP</strong>, checks
+                <strong className="text-white">MyRegistry MCP</strong>, vets
                 whether each gift is worth buying via{" "}
                 <strong className="text-white">Axioms.ai Truth Graph</strong>,
-                and verifies store promo codes live with{" "}
+                checks live retail prices with{" "}
+                <strong className="text-white">Gemini 4 Neon</strong>, and
+                verifies promo codes live with{" "}
                 <strong className="text-white">SimplyCodes</strong>. No
                 hallucinated savings—ever.
               </p>
@@ -419,6 +423,25 @@ export default function HomePage() {
                 </div>
               </div>
             </div>
+          </div>
+
+          {/* Tools Integrated Strip */}
+          <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-white/15 pt-4 text-[11px]">
+            <span className="font-bold uppercase tracking-wider text-emerald-200/90">
+              Tools Integrated:
+            </span>
+            <span className="rounded-full bg-white/10 px-2.5 py-1 text-white/95">
+              <strong>MyRegistry MCP</strong> · get_registry, list_gifts_registry, search_registries
+            </span>
+            <span className="rounded-full bg-white/10 px-2.5 py-1 text-white/95">
+              <strong>Axioms.ai Truth MCP</strong> · axioms_consult, axioms_check
+            </span>
+            <span className="rounded-full bg-white/10 px-2.5 py-1 text-white/95">
+              <strong>SimplyCodes Deals MCP</strong> · get_merchant_verification, axioms_resolve_checkout, verify_promo_code, report_code_outcome
+            </span>
+            <span className="rounded-full bg-white/10 px-2.5 py-1 text-white/95">
+              <strong>Gemini 4 Neon</strong> · Google Search live prices
+            </span>
           </div>
         </section>
 

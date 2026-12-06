@@ -261,7 +261,7 @@ export function RegistryCard({
           outcome,
           issue: outcome === "failed" ? "invalid" : undefined,
           orderValue: item.estimatedPrice,
-          notes: `Reported from GiftProof registry (${item.title.slice(0, 60)})`,
+          notes: `Reported from Buy or Bye registry (${item.title.slice(0, 60)})`,
         }),
       });
       const json = await res.json();
@@ -540,7 +540,7 @@ export function RegistryCard({
               </div>
               <p className="mt-1 leading-relaxed text-amber-900/90">
                 Axioms Truth Graph doesn&apos;t cover this category yet, so
-                GiftProof refuses to invent buying claims.
+                Buy or Bye refuses to invent buying claims.
               </p>
             </div>
           )}

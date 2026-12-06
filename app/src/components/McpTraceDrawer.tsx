@@ -52,7 +52,8 @@ export function McpTraceDrawer({ open, onClose, traces }: Props) {
         </div>
 
         <div className="border-b border-stone-200 bg-stone-50 px-5 py-3 text-xs leading-relaxed text-stone-600">
-          Live Streamable HTTP JSON-RPC across <strong>3 MCP servers</strong>:{" "}
+          Live calls in <strong>Buy or Bye</strong> across{" "}
+          <strong>3 MCP servers + Gemini 4 Neon</strong>:{" "}
           <code className="rounded bg-rose-100/80 px-1 py-0.5 text-[11px] text-rose-900">
             mcp.myregistry.com/mcp/v2
           </code>
@@ -60,9 +61,13 @@ export function McpTraceDrawer({ open, onClose, traces }: Props) {
           <code className="rounded bg-indigo-100/80 px-1 py-0.5 text-[11px] text-indigo-900">
             mcp.axioms.ai/mcp
           </code>
-          , and{" "}
+          ,{" "}
           <code className="rounded bg-emerald-100/80 px-1 py-0.5 text-[11px] text-emerald-900">
             mcp.axioms.ai/mcp/deals
+          </code>
+          , and{" "}
+          <code className="rounded bg-amber-100/80 px-1 py-0.5 text-[11px] text-amber-900">
+            gemini-4-neon + google_search
           </code>
           .
         </div>

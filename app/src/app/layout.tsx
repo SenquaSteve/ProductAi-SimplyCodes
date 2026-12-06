@@ -6,9 +6,9 @@ import "./globals.css";
 const display = Young_Serif({ weight: "400", subsets: ["latin"], variable: "--font-display" });
 
 export const metadata: Metadata = {
-  title: "GiftProof · Kids Holiday Giving Registry (Axioms.ai × SimplyCodes)",
+  title: "Buy or Bye. · Good deal? Buy. Bad deal? Bye.",
   description:
-    "Stretch every holiday donation dollar with Axioms Truth Graph buying rules and SimplyCodes checkout-verified deals.",
+    "Holiday gift verifier powered live by MyRegistry MCP, Axioms.ai Truth Graph, SimplyCodes Verified Deals, and Gemini 4 Neon live price search.",
 };
 
 export default function RootLayout({
