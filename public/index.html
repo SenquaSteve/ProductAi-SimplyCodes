@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gift-List Workbench</title>
+<style>
+  :root {
+    --bg: #f6f3ee; --panel: #ffffff; --ink: #1d1b19; --muted: #6b655e; --line: #e4ddd3;
+    --accent: #b3261e; --ok: #1f7a4d; --warn: #9a6b00; --bad: #b3261e; --chip: #efe9e0;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; background: var(--bg); color: var(--ink); }
+  header { padding: 18px 28px; display: flex; align-items: baseline; gap: 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { margin: 0; font-size: 20px; letter-spacing: -0.01em; }
+  header .tag { color: var(--muted); }
+  header .key { margin-left: auto; font-size: 13px; }
+  main { display: grid; grid-template-columns: minmax(340px, 1fr) minmax(420px, 1.25fr); gap: 20px; padding: 20px 28px 220px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+  .list-head { padding: 14px 16px; border-bottom: 1px solid var(--line); }
+  .list-head h2 { margin: 0 0 4px; font-size: 16px; }
+  .list-head .sub { color: var(--muted); font-size: 13px; }
+  .filters { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .filters button { border: 1px solid var(--line); background: var(--chip); border-radius: 999px; padding: 4px 10px; font-size: 13px; cursor: pointer; }
+  .filters button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .gifts { max-height: calc(100vh - 330px); overflow: auto; }
+  .gift { display: grid; grid-template-columns: 56px 1fr auto; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); cursor: pointer; align-items: center; }
+  .gift:hover { background: #faf7f2; }
+  .gift.sel { background: #fbefe9; }
+  .gift img { width: 56px; height: 56px; object-fit: contain; background: #fff; border-radius: 8px; border: 1px solid var(--line); }
+  .gift .t { font-size: 14px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .gift .m { font-size: 12px; color: var(--muted); }
+  .badge { display: inline-block; font-size: 11px; padding: 2px 7px; border-radius: 999px; background: var(--chip); color: var(--muted); white-space: nowrap; }
+  .badge.cov { background: #e6f2ea; color: var(--ok); }
+  .detail { padding: 18px; }
+  .empty { color: var(--muted); padding: 40px 18px; text-align: center; }
+  .step { border-top: 1px solid var(--line); padding: 16px 0; }
+  .step:first-child { border-top: 0; padding-top: 0; }
+  .step h3 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+  .step h3 .src { font-family: var(--mono); text-transform: none; letter-spacing: 0; font-size: 11px; background: var(--chip); padding: 1px 6px; border-radius: 4px; }
+  .hero { display: grid; grid-template-columns: 96px 1fr; gap: 14px; }
+  .hero img { width: 96px; height: 96px; object-fit: contain; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+  .hero .title { font-weight: 600; }
+  .law { padding: 8px 10px; border-left: 3px solid var(--ok); background: #f4f9f6; margin: 6px 0; border-radius: 0 6px 6px 0; font-size: 14px; }
+  .law.probable { border-left-color: var(--warn); background: #fbf7ec; }
+  .law .meta { font-size: 11px; color: var(--muted); font-family: var(--mono); margin-top: 2px; }
+  .gate { padding: 6px 10px; border-left: 3px solid var(--bad); background: #fbf0ef; margin: 6px 0; border-radius: 0 6px 6px 0; font-size: 13px; }
+  .note { font-size: 13px; color: var(--muted); }
+  .warn { color: var(--warn); }
+  .bad { color: var(--bad); }
+  .ok { color: var(--ok); }
+  .claim { display: flex; gap: 8px; margin-top: 10px; }
+  .claim input, .search input { flex: 1; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
+  button.act { padding: 8px 12px; border-radius: 8px; border: 1px solid var(--ink); background: var(--ink); color: #fff; font: inherit; cursor: pointer; }
+  button.act.ghost { background: #fff; color: var(--ink); }
+  button.act:disabled { opacity: 0.5; cursor: default; }
+  .grade { margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: #f7f5f1; font-size: 14px; }
+  .proof { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 8px 0; }
+  .proof div { background: #f7f5f1; border-radius: 8px; padding: 8px 10px; }
+  .proof b { display: block; font-size: 18px; }
+  .proof span { font-size: 11px; color: var(--muted); }
+  .cite { font-size: 13px; margin: 6px 0; }
+  .offer { display: grid; grid-template-columns: 10px 1fr auto; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #bbb; }
+  .dot.green { background: var(--ok); } .dot.yellow { background: #d9a400; } .dot.red { background: var(--bad); }
+  .offer .o-t { font-size: 14px; font-weight: 500; }
+  .offer .o-m { font-size: 12px; color: var(--muted); }
+  a.btn { text-decoration: none; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--accent); color: var(--accent); font-size: 13px; white-space: nowrap; }
+  a.btn.solid { background: var(--accent); color: #fff; }
+  .cached { font-size: 11px; color: var(--warn); font-family: var(--mono); }
+  #log { position: fixed; left: 0; right: 0; bottom: 0; height: 190px; background: #161514; color: #e8e3da; font: 12px/1.5 var(--mono); overflow: auto; padding: 8px 28px; border-top: 3px solid var(--accent); }
+  #log .h { color: #9b948a; margin-bottom: 4px; }
+  #log .row { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #log .srv-MyRegistry { color: #8fc1ff; } #log .srv-Axioms { color: #c7a6ff; } #log .srv-SimplyCodes { color: #7fd6a0; }
+  #log .st-ok { color: #7fd6a0; } #log .st-err { color: #ff8f86; }
+  .search { display: flex; gap: 8px; margin-top: 10px; }
+  .spin { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: s 0.8s linear infinite; vertical-align: -2px; }
+  @keyframes s { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>🎁 Gift-List Workbench</h1>
+  <span class="tag">The right gift, with receipts. Pay less only where it's proven.</span>
+  <span class="key" id="keyStatus"></span>
+</header>
+
+<main>
+  <section class="panel">
+    <div class="list-head">
+      <h2 id="regTitle">Loading gift list…</h2>
+      <div class="sub" id="regSub"></div>
+      <div class="search">
+        <input id="regId" placeholder="MyRegistry gift list id" />
+        <button class="act ghost" id="loadBtn">Open list</button>
+      </div>
+      <div class="filters" id="filters"></div>
+    </div>
+    <div class="gifts" id="gifts"></div>
+  </section>
+
+  <section class="panel detail" id="detail">
+    <div class="empty">Pick a gift to check it against Axioms and SimplyCodes.</div>
+  </section>
+</main>
+
+<div id="log"><div class="h">LIVE MCP CALLS: MyRegistry · Axioms · SimplyCodes</div><div id="logRows"></div></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmtDate = s => s ? new Date(s).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'no date on record';
+const pct = n => n == null ? '—' : `${Math.round(n * (n <= 1 ? 100 : 1))}%`;
+const safeUrl = u => /^https:\/\//i.test(u || '') ? u : null;
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+let gifts = [];
+let filter = 'covered';
+let selected = null;
+
+function cachedNote(r) {
+  return r && r._source === 'cache' ? `<div class="cached">served from cache, recorded ${esc(new Date(r._cachedAt).toLocaleString())}${r._liveError ? ' (live call failed)' : ''}</div>` : '';
+}
+
+// ---------- gift list (MyRegistry) ----------
+async function loadRegistry(id) {
+  $('#gifts').innerHTML = '<div class="empty"><span class="spin"></span> Calling MyRegistry…</div>';
+  try {
+    const r = await api('/api/registry' + (id ? `?id=${encodeURIComponent(id)}` : ''));
+    const reg = r.registry || {};
+    const owner = [reg.firstName, reg.lastName].filter(Boolean).join(' ').replace(/\/$/, '').replace('/ ', ' ');
+    $('#regTitle').textContent = owner || `Gift list ${reg.registryId || ''}`;
+    $('#regSub').innerHTML = `${esc([reg.city, reg.state].filter(Boolean).join(', '))} · ${r.gifts.length} gifts still available · MyRegistry gift list <a href="${esc(reg.registryUrl)}" target="_blank" rel="noopener">${esc(reg.registryId)}</a>${r.source === 'cache' ? ' · <span class="cached">cached</span>' : ''}`;
+    $('#regId').value = reg.registryId || '';
+    gifts = r.gifts;
+    renderFilters();
+    renderGifts();
+  } catch (e) {
+    $('#gifts').innerHTML = `<div class="empty bad">MyRegistry call failed: ${esc(e.message)}</div>`;
+  }
+}
+
+function renderFilters() {
+  const covered = gifts.filter(g => g.axioms).length;
+  const opts = [['covered', `Axioms-covered (${covered})`], ['all', `All (${gifts.length})`]];
+  $('#filters').innerHTML = opts.map(([k, l]) => `<button data-f="${k}" class="${filter === k ? 'on' : ''}">${esc(l)}</button>`).join('');
+  $('#filters').querySelectorAll('button').forEach(b => b.onclick = () => { filter = b.dataset.f; renderFilters(); renderGifts(); });
+}
+
+function renderGifts() {
+  const shown = filter === 'covered' ? gifts.filter(g => g.axioms) : gifts;
+  $('#gifts').innerHTML = shown.map(g => `
+    <div class="gift ${selected?.giftId === g.giftId ? 'sel' : ''}" data-id="${g.giftId}">
+      <img src="${esc(g.imageUrl)}" alt="" loading="lazy">
+      <div><div class="t">${esc(g.title)}</div><div class="m">${esc(g.websiteDisplayName)} · $${Number(g.price).toFixed(2)} listed on MyRegistry</div></div>
+      <span class="badge ${g.axioms ? 'cov' : ''}">${esc(g.axioms ? g.axioms.topic : 'not covered')}</span>
+    </div>`).join('') || '<div class="empty">No gifts match.</div>';
+  $('#gifts').querySelectorAll('.gift').forEach(el => el.onclick = () => selectGift(gifts.find(g => String(g.giftId) === el.dataset.id)));
+}
+
+// ---------- detail ----------
+async function selectGift(g) {
+  selected = g;
+  renderGifts();
+  $('#detail').innerHTML = `
+    <div class="step">
+      <h3>1 · The gift <span class="src">MyRegistry · list_gifts_registry</span></h3>
+      <div class="hero">
+        <img src="${esc(g.imageUrl)}" alt="">
+        <div>
+          <div class="title">${esc(g.title)}</div>
+          <div class="note">$${Number(g.price).toFixed(2)} as listed on MyRegistry (not a live price) · wants ${esc(g.desired)}, has ${esc(g.received)}</div>
+          <div class="note" id="domainLine"><span class="spin"></span> Finding the exact store…</div>
+        </div>
+      </div>
+    </div>
+    <div class="step" id="truth"></div>
+    <div class="step" id="store"></div>`;
+  renderTruth(g);
+  const d = await api(`/api/domain?giftId=${g.giftId}`).catch(e => ({ error: e.message }));
+  if (!d.domain) {
+    $('#domainLine').innerHTML = `<span class="warn">Couldn't confirm this gift's store, so no store check or codes. We don't guess domains.</span>`;
+    $('#store').innerHTML = '';
+    return;
+  }
+  $('#domainLine').innerHTML = `Store: <b>${esc(d.domain)}</b> <span class="badge">from ${esc(d.via)}</span>`;
+  renderStore(d.domain);
+}
+
+// ---------- Axioms ----------
+async function renderTruth(g) {
+  const el = $('#truth');
+  if (!g.axioms) {
+    el.innerHTML = `<h3>2 · Is it the right gift? <span class="src">Axioms</span></h3><div class="note">This gift's category isn't one Axioms covers (skincare, footwear, phones, electronics, mattresses), so we make no claims about it.</div>`;
+    return;
+  }
+  el.innerHTML = `<h3>2 · Is it the right gift? <span class="src">Axioms · axioms_consult</span></h3><div class="note"><span class="spin"></span> Loading the ${esc(g.axioms.topic)} truth pack…</div>`;
+  try {
+    const r = await api(`/api/truth?topic=${encodeURIComponent(g.axioms.topic)}&question=${encodeURIComponent(g.axioms.question)}`);
+    const d = r.data || {};
+    if (r.isError || d.status !== 'ok') {
+      el.innerHTML = `<h3>2 · Is it the right gift? <span class="src">Axioms · axioms_consult</span></h3>
+        <div class="note warn">Axioms answered <b>${esc(d.status || 'error')}</b>${d.reason ? `: ${esc(d.reason)}` : ''}. No truth claims shown.</div>${cachedNote(r)}`;
+      return;
+    }
+    const p = d.pack;
+    const laws = (p.laws || []).slice(0, 3).map(l => `<div class="law ${l.tier}">${esc(l.text)}<div class="meta">${esc(l.tier)} · ${esc(l.id)} · ${esc(l.layer)}</div></div>`).join('');
+    const gates = (p.gates || []).slice(0, 1).map(x => `<div class="gate">🚫 ${esc(x.text)}</div>`).join('');
+    el.innerHTML = `<h3>2 · Is it the right gift? <span class="src">Axioms · axioms_consult · ${r.ms ?? ''}ms</span></h3>
+      <div class="note">What research agrees on for <b>${esc(p.category)}</b>, for "${esc(g.axioms.question)}". <b>forged</b> = 3+ research sources converged, <b>probable</b> = 2 agreed.</div>
+      ${laws}${gates}${cachedNote(r)}
+      <div class="claim"><input id="claimIn" value="${esc(g.axioms.claim)}"><button class="act ghost" id="claimBtn">Check claim</button></div>
+      <div id="grade"></div>`;
+    $('#claimBtn').onclick = () => checkClaim($('#claimIn').value);
+  } catch (e) {
+    el.innerHTML = `<h3>2 · Is it the right gift? <span class="src">Axioms</span></h3><div class="note bad">Axioms call failed: ${esc(e.message)}</div>`;
+  }
+}
+
+const STATE = {
+  verified: ['ok', '✅ Verified'], failed_check: ['bad', '❌ Failed the check'], not_checkable: ['warn', '➖ Not a checkable claim'],
+  checked_not_settled: ['warn', '⚖️ Checked, not settled'], not_covered: ['warn', '➖ Not covered by Axioms'],
+};
+
+async function checkClaim(claim, checkId, tries = 0) {
+  const el = $('#grade');
+  el.innerHTML = `<div class="grade"><span class="spin"></span> Axioms is grading the claim…</div>`;
+  try {
+    const r = await api(checkId ? `/api/check?checkId=${encodeURIComponent(checkId)}` : `/api/check?claim=${encodeURIComponent(claim)}`);
+    const d = r.data || {};
+    if (d.status === 'pending' && tries < 15) {
+      setTimeout(() => checkClaim(claim, d.check_id, tries + 1), Math.min(d.retry_after_ms || 2000, 4000));
+      return;
+    }
+    if (d.status !== 'graded') {
+      el.innerHTML = `<div class="grade warn">Axioms answered <b>${esc(d.status || 'error')}</b>. No grade, so we don't say it's true or false.</div>`;
+      return;
+    }
+    el.innerHTML = (d.claims || []).map(c => {
+      const [cls, label] = STATE[c.state] || ['', c.state];
+      return `<div class="grade"><b class="${cls}">${label}</b> · "${esc(c.text)}"
+        ${c.plain_truth ? `<div style="margin-top:6px">${esc(c.plain_truth)}</div>` : ''}
+        <div class="note" style="margin-top:4px">${c.tier ? `tier ${esc(c.tier)} · ` : ''}${c.what_would_change ? `would change if: ${esc(c.what_would_change)} · ` : ''}graded ${esc(fmtDate(c.graded_at))} · ${esc(d.source)}</div></div>`;
+    }).join('');
+  } catch (e) {
+    el.innerHTML = `<div class="grade bad">Axioms check failed: ${esc(e.message)}</div>`;
+  }
+}
+
+// ---------- SimplyCodes ----------
+async function renderStore(domain) {
+  const el = $('#store');
+  el.innerHTML = `<h3>3 · Can it cost less? <span class="src">SimplyCodes · get_merchant_verification</span></h3><div class="note"><span class="spin"></span> Asking SimplyCodes about ${esc(domain)}…</div>`;
+  try {
+    const r = await api(`/api/store?domain=${encodeURIComponent(domain)}`);
+    const d = r.data || {};
+    if (r.isError) {
+      const reason = d.error?.code || d.error || d.reason || 'error';
+      el.innerHTML = `<h3>3 · Can it cost less? <span class="src">SimplyCodes</span></h3><div class="note warn">SimplyCodes answered <b>${esc(typeof reason === 'string' ? reason : JSON.stringify(reason))}</b> for ${esc(domain)}. No codes shown.</div>`;
+      return;
+    }
+    const proven = d.verdict === 'VERIFIED_OK' && (d.working_count ?? 0) > 0;
+    el.innerHTML = `<h3>3 · Can it cost less? <span class="src">SimplyCodes · get_merchant_verification · ${r.ms ?? ''}ms</span></h3>
+      <div class="cite">Verified by <b>SimplyCodes</b> for <b>${esc(d.merchant?.name || domain)}</b>, last tested <b>${esc(fmtDate(d.last_verified_at))}</b> · freshness ${esc(d.freshness || 'unknown')}</div>
+      <div class="proof">
+        <div><b>${esc(d.tested_count ?? '—')}</b><span>codes tested at checkout</span></div>
+        <div><b>${esc(d.working_count ?? '—')}</b><span>working now</span></div>
+        <div><b>${pct(d.working_rate)}</b><span>working rate</span></div>
+        <div><b class="${proven ? 'ok' : 'warn'}">${esc(d.verdict || '—')}</b><span>verdict</span></div>
+      </div>${cachedNote(r)}
+      ${proven
+        ? `<button class="act" id="codesBtn">Show verified codes (uses 1 promo lookup)</button><div id="codes"></div>`
+        : `<div class="note warn">SimplyCodes has no checkout proof for a working code here, so we don't show one. No proof, no promise.</div>`}`;
+    if (proven) $('#codesBtn').onclick = () => renderCodes(domain);
+  } catch (e) {
+    el.innerHTML = `<h3>3 · Can it cost less? <span class="src">SimplyCodes</span></h3><div class="note bad">SimplyCodes call failed: ${esc(e.message)}</div>`;
+  }
+}
+
+function offerLabel(o) {
+  if (o.percent_off) return `${o.percent_off}% off`;
+  if (o.amount_off) return `$${(o.amount_off / 100).toFixed(0)} off`;
+  return o.title || o.offer_type || 'Offer';
+}
+
+async function renderCodes(domain) {
+  $('#codesBtn').disabled = true;
+  const el = $('#codes');
+  el.innerHTML = `<div class="note" style="margin-top:8px"><span class="spin"></span> axioms_resolve_checkout…</div>`;
+  try {
+    const r = await api(`/api/codes?domain=${encodeURIComponent(domain)}`);
+    const d = r.data || {};
+    if (r.isError || d.status !== 'ok') {
+      el.innerHTML = `<div class="note warn" style="margin-top:8px">SimplyCodes answered <b>${esc(d.status || 'error')}</b>${d.reason ? `: ${esc(d.reason)}` : ''}. No codes shown.</div>`;
+      return;
+    }
+    const sc = d.simplycodes || {};
+    const offers = sc.offers || [];
+    const checkout = safeUrl(d.checkout_link);
+    el.innerHTML = `<div style="margin-top:10px">
+      ${offers.map(o => `<div class="offer">
+          <span class="dot ${esc(o.status)}"></span>
+          <div><div class="o-t">${esc(offerLabel(o))}${o.storewide ? ' · storewide' : ''}${o.minimum_spend_cents ? ` · min spend $${(o.minimum_spend_cents / 100).toFixed(0)}` : ''}</div>
+            <div class="o-m">${esc(o.title || '')} · ${pct(o.success_rate)} success over ${esc(o.checkout_tests ?? o.attempts ?? '?')} checkout tests · last verified ${esc(fmtDate(o.last_verified_at))}${o.ends_on ? ` · ends ${esc(fmtDate(o.ends_on))}` : ''}</div></div>
+          ${safeUrl(o.reveal_url) ? `<a class="btn" href="${esc(o.reveal_url)}" target="_blank" rel="noopener">Reveal code</a>` : '<span class="note">no link</span>'}
+        </div>`).join('') || '<div class="note">SimplyCodes returned no code offers.</div>'}
+      <div class="note" style="margin-top:8px">Ranked by SimplyCodes' real checkout tests, in their order. Codes reveal on SimplyCodes. We don't estimate savings: there's no live price for this item.</div>
+      ${checkout ? `<div style="margin-top:10px"><a class="btn solid" href="${esc(checkout)}" target="_blank" rel="noopener">Go to checkout →</a> <span class="note">via SimplyCodes (${esc(d.checkout_link_kind || 'link')})</span></div>` : ''}
+      ${cachedNote(r)}
+    </div>`;
+  } catch (e) {
+    el.innerHTML = `<div class="note bad">SimplyCodes call failed: ${esc(e.message)}</div>`;
+  }
+}
+
+// ---------- live log ----------
+async function refreshLog() {
+  try {
+    const rows = await api('/api/log');
+    $('#logRows').innerHTML = rows.slice().reverse().map(r => `<div class="row">
+      <span>${esc(new Date(r.at).toLocaleTimeString())}</span>
+      <span class="srv-${esc(r.server)}">${esc(r.server)}</span>.<b>${esc(r.tool)}</b>(${esc(JSON.stringify(r.args))})
+      → <span class="${r.status === 'ok' ? 'st-ok' : 'st-err'}">${esc(r.status)}</span> ${esc(r.ms)}ms</div>`).join('');
+  } catch { /* server restarting */ }
+}
+setInterval(refreshLog, 1200);
+
+$('#loadBtn').onclick = () => loadRegistry($('#regId').value.trim());
+api('/api/status').then(s => {
+  $('#keyStatus').innerHTML = s.keyLoaded ? '<span class="ok">● Axioms key loaded</span>' : '<span class="bad">● AXIOMS_API_KEY not set</span>';
+});
+loadRegistry();
+</script>
+</body>
+</html>

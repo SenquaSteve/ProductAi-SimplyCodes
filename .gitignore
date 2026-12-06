@@ -19,3 +19,6 @@ venv/
 .idea/
 .vscode/
 *.log
+
+# Local MCP response cache (rehearsal fallback)
+.cache/
