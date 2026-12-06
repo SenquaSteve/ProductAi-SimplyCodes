@@ -23,6 +23,7 @@ import {
   QUICK_ADD_PRESETS,
 } from "@/lib/registry-seed";
 import type {
+  ClaimsState,
   McpTraceEntry,
   MerchantVerificationData,
   MyRegistryInfo,
@@ -71,6 +72,75 @@ export default function HomePage() {
   const scannedRef = useRef<Set<string>>(new Set());
   const [traces, setTraces] = useState<McpTraceEntry[]>([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
+
+  // Shared gift claims (WorkOS sign-in + claims store). Curated demo gifts keep a local toggle.
+  const [claims, setClaims] = useState<ClaimsState>({
+    configured: false,
+    viewer: null,
+    claims: {},
+    maxPerPerson: 5,
+  });
+  const [claimBusy, setClaimBusy] = useState<Record<string, boolean>>({});
+  const [claimErrors, setClaimErrors] = useState<Record<string, string>>({});
+  const claimsRegistryRef = useRef(registryId);
+  claimsRegistryRef.current = registryId;
+
+  const loadClaims = useCallback(async (id: number) => {
+    try {
+      const res = await fetch(`/api/claims?registryId=${id}`, { cache: "no-store" });
+      const json = await res.json();
+      // A slow answer for a registry the donor has already left must not overwrite the current one.
+      if (res.ok && claimsRegistryRef.current === id) setClaims(json as ClaimsState);
+    } catch {
+      // Keep the last known claims; the next poll retries.
+    }
+  }, []);
+
+  // Other donors claim gifts too: refresh while the tab is visible.
+  useEffect(() => {
+    void loadClaims(registryId);
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") void loadClaims(registryId);
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [registryId, loadClaims]);
+
+  const changeClaim = useCallback(
+    async (item: RegistryItem, method: "POST" | "DELETE") => {
+      if (!item.giftId) return;
+      const giftId = item.giftId;
+      const id = registryId;
+      setClaimBusy((prev) => ({ ...prev, [giftId]: true }));
+      setClaimErrors((prev) => ({ ...prev, [giftId]: "" }));
+      try {
+        const res = await fetch("/api/claims", {
+          method,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ registryId: id, giftId }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (res.status === 401) {
+          window.location.href = "/sign-in";
+          return;
+        }
+        if (!res.ok) {
+          setClaimErrors((prev) => ({
+            ...prev,
+            [giftId]: json.error || `Could not update the claim (HTTP ${res.status})`,
+          }));
+        }
+      } catch {
+        setClaimErrors((prev) => ({
+          ...prev,
+          [giftId]: "Could not reach the site. Check your connection and try again.",
+        }));
+      } finally {
+        await loadClaims(id);
+        setClaimBusy((prev) => ({ ...prev, [giftId]: false }));
+      }
+    },
+    [registryId, loadClaims]
+  );
 
   // Donor budget tracker
   const [donorBudget, setDonorBudget] = useState(250);
@@ -170,11 +240,13 @@ export default function HomePage() {
   }, [activeItems, verifyMerchant]);
 
   const stats = useMemo(() => {
-    const claimedItems = activeItems.filter((i) => i.claimed);
-    const claimedTotal = claimedItems.reduce(
-      (sum, i) => sum + i.estimatedPrice,
-      0
-    );
+    // Live list: every claim counts as taken, but only the donor's own claims come out of their budget.
+    const live = sourceMode === "myregistry";
+    const claimOf = (i: RegistryItem) => (i.giftId ? claims.claims[i.giftId] : undefined);
+    const claimedItems = activeItems.filter((i) => (live ? Boolean(claimOf(i)) : i.claimed));
+    const claimedTotal = claimedItems
+      .filter((i) => (live ? claimOf(i)?.mine : true))
+      .reduce((sum, i) => sum + i.estimatedPrice, 0);
     const uniqueMerchants = Array.from(
       new Set(activeItems.map((i) => i.merchant))
     );
@@ -192,7 +264,7 @@ export default function HomePage() {
       verifiedStores,
       totalWorkingCodes,
     };
-  }, [activeItems, verifications, donorBudget]);
+  }, [activeItems, verifications, donorBudget, sourceMode, claims]);
 
   function handleToggleClaim(id: string) {
     if (sourceMode === "curated") {
@@ -314,6 +386,27 @@ export default function HomePage() {
           </div>
 
           <div className="flex items-center gap-2">
+            {claims.configured &&
+              (claims.viewer ? (
+                <form action="/sign-out" method="post" className="flex items-center gap-2">
+                  <span className="hidden text-xs text-stone-600 sm:inline">
+                    Signed in as <strong className="text-stone-900">{claims.viewer.displayName}</strong>
+                  </span>
+                  <button
+                    type="submit"
+                    className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50"
+                  >
+                    Sign out
+                  </button>
+                </form>
+              ) : (
+                <a
+                  href="/sign-in"
+                  className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50"
+                >
+                  Sign in to claim
+                </a>
+              ))}
             <button
               onClick={() => {
                 const unique = Array.from(
@@ -620,6 +713,19 @@ export default function HomePage() {
                   verifyingMerchant={Boolean(scanningMerchants[item.merchant])}
                   onToggleClaim={handleToggleClaim}
                   onTrace={pushTrace}
+                  claiming={
+                    item.source === "myregistry" && item.giftId
+                      ? {
+                          configured: claims.configured,
+                          signedIn: Boolean(claims.viewer),
+                          claim: claims.claims[item.giftId],
+                          busy: Boolean(claimBusy[item.giftId]),
+                          error: claimErrors[item.giftId] || undefined,
+                          onClaim: () => void changeClaim(item, "POST"),
+                          onRelease: () => void changeClaim(item, "DELETE"),
+                        }
+                      : undefined
+                  }
                 />
               ))}
             </div>

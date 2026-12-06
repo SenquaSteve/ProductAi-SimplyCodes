@@ -9,12 +9,23 @@ interface RawMyRegistryGift {
   websiteDisplayName?: string;
   price?: number | string;
   giftUrl?: string;
+  giftPurchaseUrl?: string;
   imageUrl?: string;
   desired?: number;
   received?: number;
   isPurchased?: boolean;
   isUnavailable?: boolean;
   favorite?: boolean;
+}
+
+/** Only MyRegistry's own purchase page is passed to the browser. */
+function myRegistryPurchaseUrl(raw?: string): string | undefined {
+  try {
+    const u = new URL(raw || "");
+    return u.protocol === "https:" && u.hostname === "www.myregistry.com" ? u.toString() : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function GET(req: Request) {
@@ -94,6 +105,8 @@ export async function GET(req: Request) {
       return {
         id: `mr-${registryId}-${g.giftId ?? i}`,
         source: "myregistry",
+        giftId: g.giftId != null ? String(g.giftId) : undefined,
+        purchaseUrl: myRegistryPurchaseUrl(g.giftPurchaseUrl),
         childName: "SantaCAN Wish",
         ageGroup: `#${g.giftId ?? i + 1}`,
         wishNote: `Listed on MyRegistry (${g.websiteDisplayName || merchant})${
