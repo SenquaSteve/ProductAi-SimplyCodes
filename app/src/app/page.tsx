@@ -12,12 +12,96 @@ import {
 import type {
   McpTraceEntry,
   MerchantVerificationData,
+  SimplyCodesOffer,
   MyRegistryInfo,
   MyRegistrySearchResult,
   RegistryItem,
 } from "@/lib/types";
 
 const DEFAULT_REGISTRY_ID = 379873; // Children's Action Network SantaCAN (LA)
+
+interface StoreCode {
+  percent: number;
+  dollarsOff: number;
+  minOrder: number;
+}
+
+interface BudgetPick {
+  id: string;
+  merchant: string;
+  title: string;
+  listed: number;
+  percent: number;
+  after: number;
+}
+
+interface BudgetPlan {
+  budget: number;
+  picks: BudgetPick[];
+  listedTotal: number;
+  afterTotal: number;
+  extras: Array<{ merchant: string; dollarsOff: number; minOrder: number }>;
+}
+
+function money(n: number): string {
+  const fixed = n.toFixed(2);
+  return "$" + (fixed.endsWith(".00") ? fixed.slice(0, -3) : fixed);
+}
+
+// Picks the set of gifts with the highest listed value whose cost, after any
+// proven storewide code, fits the budget. Costs are rounded up to 10 cents so
+// the plan never goes over.
+function planBudget(
+  items: RegistryItem[],
+  percents: Record<string, number>,
+  budget: number
+): BudgetPlan {
+  const cap = Math.round(budget * 10);
+  const cands = items
+    .map((i) => {
+      const percent = percents[i.merchant] ?? 0;
+      const after = i.estimatedPrice * (1 - percent / 100);
+      return {
+        id: i.id,
+        merchant: i.merchant,
+        title: i.title,
+        listed: i.estimatedPrice,
+        percent,
+        after,
+        cost: Math.max(1, Math.ceil(after * 10 - 1e-9)),
+      };
+    })
+    .filter((c) => c.cost <= cap)
+    .slice(0, 80);
+  const best = new Float64Array(cap + 1);
+  const taken = cands.map(() => new Uint8Array(cap + 1));
+  cands.forEach((c, idx) => {
+    for (let w = cap; w >= c.cost; w--) {
+      const v = best[w - c.cost] + c.listed;
+      if (v > best[w] + 1e-9) {
+        best[w] = v;
+        taken[idx][w] = 1;
+      }
+    }
+  });
+  const picks: BudgetPick[] = [];
+  let w = cap;
+  for (let idx = cands.length - 1; idx >= 0; idx--) {
+    if (taken[idx][w]) {
+      const { id, merchant, title, listed, percent, after } = cands[idx];
+      picks.push({ id, merchant, title, listed, percent, after });
+      w -= cands[idx].cost;
+    }
+  }
+  picks.sort((a, b) => b.listed - a.listed);
+  return {
+    budget,
+    picks,
+    listedTotal: picks.reduce((sum, p) => sum + p.listed, 0),
+    afterTotal: picks.reduce((sum, p) => sum + p.after, 0),
+    extras: [],
+  };
+}
 
 export default function HomePage() {
   const [sourceMode, setSourceMode] = useState<"myregistry" | "curated">(
@@ -59,6 +143,12 @@ export default function HomePage() {
   const [traces, setTraces] = useState<McpTraceEntry[]>([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [showRest, setShowRest] = useState(false);
+
+  // Budget planner
+  const [budgetInput, setBudgetInput] = useState("250");
+  const [planning, setPlanning] = useState(false);
+  const [plan, setPlan] = useState<BudgetPlan | null>(null);
+  const storeCodesRef = useRef<Record<string, StoreCode>>({});
 
 
   // Live custom wish intake bar
@@ -196,8 +286,82 @@ export default function HomePage() {
     return { provenItems: proven, otherItems: others, checkingStores: checking };
   }, [sourceMode, activeItems, verifications]);
   const noneProven = provenItems.length === 0 && !checkingStores;
-  const mainItems = noneProven ? activeItems : provenItems;
-  const restItems = noneProven ? [] : otherItems;
+  const planIds = plan ? new Set(plan.picks.map((p) => p.id)) : null;
+  const mainItems = planIds
+    ? activeItems.filter((i) => planIds.has(i.id))
+    : noneProven
+    ? activeItems
+    : provenItems;
+  const restItems = planIds || noneProven ? [] : otherItems;
+
+  // One code lookup per store, remembered for the session, never one per gift.
+  async function bestStoreCode(merchant: string): Promise<StoreCode> {
+    if (merchant in storeCodesRef.current) return storeCodesRef.current[merchant];
+    const best: StoreCode = { percent: 0, dollarsOff: 0, minOrder: 0 };
+    try {
+      const res = await fetch("/api/mcp/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ merchant, limit: 4 }),
+      });
+      const json = await res.json();
+      if (json.trace) pushTrace(json.trace);
+      const offers: SimplyCodesOffer[] = json.data?.offers ?? [];
+      for (const o of offers) {
+        const proven = o.verified === true || o.status === "green";
+        // Only count a code that covers the whole store and has worked at
+        // least half the time it was tried.
+        const reliable = typeof o.success_rate === "number" && o.success_rate >= 0.5;
+        if (!proven || !reliable || o.storewide !== true) continue;
+        const pct = Number(o.percent_off);
+        if (pct > 0 && pct < 100) best.percent = Math.max(best.percent, pct);
+        const dollars = Number((o as { amount_off?: number }).amount_off) / 100;
+        if (dollars > 0 && dollars > best.dollarsOff) {
+          const min = /minimum order:?\s*\$(\d+(?:\.\d+)?)/i.exec(o.title || "");
+          best.dollarsOff = dollars;
+          best.minOrder = min ? Number(min[1]) : 0;
+        }
+      }
+      if (res.ok) storeCodesRef.current[merchant] = best;
+    } catch {
+      // No code counted for this store.
+    }
+    return best;
+  }
+
+  async function handlePlanBudget(e: React.FormEvent) {
+    e.preventDefault();
+    const budget = Math.min(Math.max(Math.floor(Number(budgetInput) || 0), 0), 5000);
+    if (budget <= 0) return;
+    setPlanning(true);
+    try {
+      const pool = provenItems.length > 0 ? provenItems : activeItems;
+      const candidates = pool.filter((i) => !i.claimed && i.estimatedPrice > 0);
+      const stores = Array.from(new Set(provenItems.map((i) => i.merchant))).slice(0, 8);
+      const percents: Record<string, number> = {};
+      const codes: Record<string, StoreCode> = {};
+      await Promise.all(
+        stores.map(async (m) => {
+          codes[m] = await bestStoreCode(m);
+          percents[m] = codes[m].percent;
+        })
+      );
+      const next = planBudget(candidates, percents, budget);
+      // Dollar-off codes apply once per order, so they are offered as an
+      // extra to try and are not counted in the totals.
+      const byStore: Record<string, number> = {};
+      for (const p of next.picks) byStore[p.merchant] = (byStore[p.merchant] ?? 0) + p.after;
+      next.extras = Object.entries(byStore)
+        .filter(([m, subtotal]) => {
+          const c = codes[m];
+          return c && c.dollarsOff > 0 && subtotal >= c.minOrder && c.dollarsOff < subtotal;
+        })
+        .map(([m]) => ({ merchant: m, dollarsOff: codes[m].dollarsOff, minOrder: codes[m].minOrder }));
+      setPlan(next);
+    } finally {
+      setPlanning(false);
+    }
+  }
 
   function handleToggleClaim(id: string) {
     if (sourceMode === "curated") {
@@ -431,11 +595,101 @@ export default function HomePage() {
           )}
         </section>
 
+        {sourceMode === "myregistry" && !loadingRegistry && !registryError && (
+          <section className="mt-4 rounded-2xl border border-stone-200 bg-white p-4 sm:p-5">
+            <form onSubmit={handlePlanBudget} className="flex flex-wrap items-center gap-3">
+              <label htmlFor="budget" className="text-sm font-semibold text-stone-900">
+                My budget
+              </label>
+              <div className="flex items-center rounded-xl border border-stone-300 bg-white px-3 focus-within:border-[var(--season-deep)]">
+                <span className="text-sm text-stone-500">$</span>
+                <input
+                  id="budget"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={5000}
+                  value={budgetInput}
+                  onChange={(e) => setBudgetInput(e.target.value)}
+                  className="w-24 bg-transparent px-1.5 py-2 text-sm text-stone-900 outline-none"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={planning || checkingStores}
+                className="inline-flex items-center gap-2 rounded-xl bg-[var(--season-deep)] px-4 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
+              >
+                {planning && <Loader2 className="h-4 w-4 animate-spin" />}
+                {planning ? "Picking gifts" : "Make my budget go furthest"}
+              </button>
+              {plan && (
+                <button
+                  type="button"
+                  onClick={() => setPlan(null)}
+                  className="text-sm font-medium text-stone-600 underline decoration-stone-300 underline-offset-4 hover:text-stone-900"
+                >
+                  Back to the full list
+                </button>
+              )}
+            </form>
+            {plan && plan.picks.length === 0 && (
+              <p className="mt-3 text-sm text-stone-700">
+                No gift on this list fits ${plan.budget}. Try a larger budget.
+              </p>
+            )}
+            {plan && plan.picks.length > 0 && (
+              <div className="mt-4">
+                <p className="text-sm text-stone-900">
+                  <span className="font-semibold">
+                    {plan.picks.length} {plan.picks.length === 1 ? "gift" : "gifts"} worth {money(plan.listedTotal)}
+                  </span>{" "}
+                  for about {money(plan.afterTotal)} of your ${plan.budget}
+                  {plan.listedTotal - plan.afterTotal >= 0.5
+                    ? `, if the codes work at checkout (about ${money(plan.listedTotal - plan.afterTotal)} off).`
+                    : "."}
+                </p>
+                <ul className="mt-3 divide-y divide-stone-100 text-sm">
+                  {plan.picks.map((p) => (
+                    <li key={p.id} className="flex items-baseline justify-between gap-4 py-1.5">
+                      <span className="min-w-0 truncate text-stone-800">{p.title}</span>
+                      <span className="shrink-0 text-stone-600">
+                        {p.percent > 0 ? (
+                          <>
+                            {money(p.listed)} listed, about{" "}
+                            <span className="font-semibold text-stone-900">{money(p.after)}</span> with a{" "}
+                            {p.percent}% code
+                          </>
+                        ) : (
+                          <span className="font-semibold text-stone-900">{money(p.listed)}</span>
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                {plan.extras.map((x) => (
+                  <p key={x.merchant} className="mt-2 text-sm text-stone-700">
+                    Also worth trying at {x.merchant}: a proven code for {money(x.dollarsOff)} off the order
+                    {x.minOrder > 0 ? ` (orders of ${money(x.minOrder)} or more)` : ""}. It is not counted above.
+                  </p>
+                ))}
+                <p className="mt-3 text-xs leading-relaxed text-stone-500">
+                  These are estimates. Prices are the ones on the charity&rsquo;s list and can differ at the
+                  store. A code is only counted when SimplyCodes has proven it, it applies to the whole store and
+                  it has worked at least half the times it was tried. It can still fail at checkout. Open &ldquo;Show working codes&rdquo; on a
+                  gift to get the code.
+                </p>
+              </div>
+            )}
+          </section>
+        )}
+
         <section className="mt-6">
           <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
             <h2 className="text-base font-bold text-stone-900">
               {sourceMode === "myregistry"
-                ? noneProven
+                ? plan
+                  ? `${plan.picks.length} ${plan.picks.length === 1 ? "gift" : "gifts"} picked for your budget`
+                  : noneProven
                   ? `${activeItems.length} gifts`
                   : `${provenItems.length} ${provenItems.length === 1 ? "gift" : "gifts"} with proven promo codes`
                 : "Demo wishes"}
