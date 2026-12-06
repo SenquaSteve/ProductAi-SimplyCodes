@@ -61,6 +61,8 @@ export interface MerchantVerificationData {
   workingRate?: number | null;
   lastVerifiedAt?: string | null;
   freshness?: string;
+  ttlSeconds?: number | null;
+  expectedDecayRate?: number | null;
   capsule?: string;
   caveats?: string[];
   refusal?: string;
@@ -72,6 +74,7 @@ export interface SimplyCodesOffer {
   title: string;
   offer_type?: string;
   percent_off?: number;
+  amount_off?: number;
   storewide?: boolean;
   status?: "green" | "yellow" | "red" | string;
   verified?: boolean;
@@ -79,7 +82,9 @@ export interface SimplyCodesOffer {
   success_rate?: number;
   attempts?: number;
   checkout_tests?: number;
+  days_since_last_success?: number;
   last_verified_at?: string;
+  ends_on?: string;
   store_url?: string;
   reveal_url?: string;
   action_kind?: string;
@@ -95,6 +100,9 @@ export interface CheckoutResolveData {
   merchantName?: string;
   merchantSlug?: string;
   verifiedAt?: string;
+  ttlSeconds?: number | null;
+  expectedDecayRate?: number | null;
+  freshness?: string;
   refusal?: string;
   attributionNote?: string;
 }

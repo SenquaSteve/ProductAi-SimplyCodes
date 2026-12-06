@@ -4,9 +4,13 @@ import { useState } from "react";
 import {
   AlertTriangle,
   BadgeCheck,
+  Bell,
+  BellRing,
+  CalendarPlus,
   Check,
   ChevronDown,
   ChevronUp,
+  Clock,
   ExternalLink,
   HeartHandshake,
   Loader2,
@@ -14,7 +18,13 @@ import {
   ShieldCheck,
   ThumbsDown,
   ThumbsUp,
+  TrendingUp,
 } from "lucide-react";
+import {
+  downloadWatchlistReminderIcs,
+  evaluateGiftValue,
+  formatFutureEndsOn,
+} from "@/lib/value-signal";
 import type {
   AxiomsCheckData,
   CheckoutResolveData,
@@ -30,6 +40,9 @@ interface Props {
   item: RegistryItem;
   verification?: MerchantVerificationData;
   verifyingMerchant: boolean;
+  isWatched?: boolean;
+  onToggleWatch?: (id: string) => void;
+  onCheckoutLoaded?: (merchant: string, data: CheckoutResolveData) => void;
   onToggleClaim: (id: string) => void;
   onTrace: (trace: McpTraceEntry) => void;
 }
@@ -49,6 +62,9 @@ export function RegistryCard({
   item,
   verification,
   verifyingMerchant,
+  isWatched = false,
+  onToggleWatch,
+  onCheckoutLoaded,
   onToggleClaim,
   onTrace,
 }: Props) {
@@ -173,6 +189,9 @@ export function RegistryCard({
       const json = await res.json();
       if (json.trace) onTrace(json.trace);
       setCheckout(json.data);
+      if (json.data && onCheckoutLoaded) {
+        onCheckoutLoaded(item.merchant, json.data);
+      }
     } catch (e) {
       setCheckout({
         status: "error",
@@ -269,6 +288,7 @@ export function RegistryCard({
   const verdict = verification?.verdict;
   const isVerifiedOk = verdict === "VERIFIED_OK";
   const isConfidentNo = verdict === "CONFIDENT_NO";
+  const valueSignal = evaluateGiftValue(verification, checkout);
 
   // "Pay less only where it's proven": drop codes that failed every recorded checkout test.
   const allOffers = checkout?.offers ?? [];
@@ -287,6 +307,63 @@ export function RegistryCard({
     >
       {/* Card Header */}
       <div className="p-5 pb-4">
+        {/* Buy Now / Watch Later Value Signal Bar */}
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {valueSignal.status === "buy_now" ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-900">
+                <TrendingUp className="h-3 w-3 text-emerald-700" />
+                {valueSignal.badgeLabel}
+              </span>
+            ) : valueSignal.status === "watch_later" ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
+                <Clock className="h-3 w-3 text-amber-700" />
+                {valueSignal.badgeLabel}
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2.5 py-0.5 text-[11px] font-medium text-stone-500">
+                <Loader2 className="h-3 w-3 animate-spin" />
+                {valueSignal.badgeLabel}
+              </span>
+            )}
+            {valueSignal.freshnessHint && (
+              <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-medium text-stone-600">
+                {valueSignal.freshnessHint}
+              </span>
+            )}
+          </div>
+
+          {onToggleWatch && (
+            <button
+              type="button"
+              onClick={() => onToggleWatch(item.id)}
+              aria-pressed={isWatched}
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
+                isWatched
+                  ? "bg-amber-500 text-white hover:bg-amber-600"
+                  : "border border-stone-300 bg-white text-stone-600 hover:border-amber-500 hover:text-amber-800"
+              }`}
+              title={
+                isWatched
+                  ? "Remove from Watchlist"
+                  : "Save to Watchlist to re-check for better deals later"
+              }
+            >
+              {isWatched ? (
+                <>
+                  <BellRing className="h-3 w-3" />
+                  Watching
+                </>
+              ) : (
+                <>
+                  <Bell className="h-3 w-3" />
+                  Watch
+                </>
+              )}
+            </button>
+          )}
+        </div>
+
         {/* Title, Thumbnail & Listed Price */}
         <div className="flex items-start gap-3">
           {item.imageUrl && (
@@ -350,6 +427,19 @@ export function RegistryCard({
                 · SimplyCodes, {verification?.testedCount ?? 0} tests
                 {verification?.lastVerifiedAt ? `, ${formatDate(verification.lastVerifiedAt)}` : ""}
               </span>
+              <button
+                type="button"
+                onClick={() =>
+                  downloadWatchlistReminderIcs(
+                    [item],
+                    verification ? { [item.merchant]: verification } : {}
+                  )
+                }
+                className="ml-1 inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
+              >
+                <CalendarPlus className="h-3 w-3" />
+                Remind (.ics)
+              </button>
             </>
           ) : (
             <>
@@ -625,9 +715,22 @@ export function RegistryCard({
                               {typeof offer.attempts === "number" && (
                                 <span>{offer.attempts} checkout tests</span>
                               )}
+                              {typeof offer.days_since_last_success === "number" && (
+                                <span>
+                                  Worked{" "}
+                                  {offer.days_since_last_success === 0
+                                    ? "today"
+                                    : `${offer.days_since_last_success}d ago`}
+                                </span>
+                              )}
                               {offer.last_verified_at && (
                                 <span>
                                   Last verified {formatDate(offer.last_verified_at)}
+                                </span>
+                              )}
+                              {formatFutureEndsOn(offer.ends_on) && (
+                                <span className="rounded bg-amber-50 px-1.5 py-0.5 font-semibold text-amber-800">
+                                  {formatFutureEndsOn(offer.ends_on)}
                                 </span>
                               )}
                             </div>
