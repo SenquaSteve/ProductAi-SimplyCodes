@@ -24,13 +24,19 @@ function loadKey() {
 }
 const KEY = loadKey();
 
+// Optional shared passcode for the routes that spend the Axioms key (rate limits, daily promo cap).
+// Set DEMO_PASSCODE in the host's env; the page asks for it once and sends it as x-demo-pass.
+const PASSCODE = process.env.DEMO_PASSCODE || '';
+const KEYED = new Set(['GET /api/truth', 'GET /api/check', 'GET /api/store', 'GET /api/codes', 'POST /api/report']);
+
 const myregistry = new McpClient({ name: 'MyRegistry', url: 'https://mcp.myregistry.com/mcp/v2' });
 const axioms = new McpClient({ name: 'Axioms', url: 'https://mcp.axioms.ai/mcp', token: KEY });
 const simplycodes = new McpClient({ name: 'SimplyCodes', url: 'https://mcp.axioms.ai/mcp/deals', token: KEY });
 
 // Disk cache: a rehearsal fallback and a guard on the daily promo cap.
 // Everything served from it is labelled with cachedAt in the UI.
-const CACHE_DIR = path.join(ROOT, '.cache');
+// On Vercel the code folder is read-only, so the cache lives in /tmp (per instance).
+const CACHE_DIR = process.env.VERCEL ? '/tmp/.cache' : path.join(ROOT, '.cache');
 fs.mkdirSync(CACHE_DIR, { recursive: true });
 const cacheFile = key => path.join(CACHE_DIR, key.replace(/[^a-z0-9._-]+/gi, '_') + '.json');
 function readCache(key) {
@@ -63,7 +69,7 @@ let giftsById = new Map();
 
 const routes = {
   async 'GET /api/status'() {
-    return { keyLoaded: !!KEY, defaultRegistry: DEFAULT_REGISTRY };
+    return { keyLoaded: !!KEY, defaultRegistry: DEFAULT_REGISTRY, passcodeRequired: !!PASSCODE };
   },
 
   async 'GET /api/log'() {
@@ -91,7 +97,9 @@ const routes = {
   },
 
   async 'GET /api/domain'(q) {
-    const gift = giftsById.get(q.get('giftId'));
+    let gift = giftsById.get(q.get('giftId'));
+    if (!gift && q.get('registryId') !== null) { await routes['GET /api/registry'](new URLSearchParams({ id: q.get('registryId') || '' })); gift = giftsById.get(q.get('giftId')); }
+    if (!gift) { await routes['GET /api/registry'](new URLSearchParams()); gift = giftsById.get(q.get('giftId')); }
     if (!gift) throw new Error('Unknown gift; load the registry first.');
     return resolveGiftDomain(gift);
   },
@@ -134,9 +142,13 @@ function sendJson(res, status, obj) {
   res.end(JSON.stringify(obj));
 }
 
-const server = http.createServer(async (req, res) => {
+export async function handle(req, res) {
   const url = new URL(req.url, `http://${req.headers.host}`);
-  const handler = routes[`${req.method} ${url.pathname}`];
+  const routeKey = `${req.method} ${url.pathname}`;
+  const handler = routes[routeKey];
+  if (handler && PASSCODE && KEYED.has(routeKey) && req.headers['x-demo-pass'] !== PASSCODE) {
+    return sendJson(res, 401, { error: 'passcode required', passcode: true });
+  }
   if (handler) {
     let body = {};
     if (req.method === 'POST') {
@@ -160,9 +172,10 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': type });
     res.end(data);
   });
-});
+}
 
-server.listen(PORT, () => {
+// Vercel imports handle() from api/index.mjs; locally we run a plain server.
+if (!process.env.VERCEL) http.createServer(handle).listen(PORT, () => {
   console.log(`Gift-List Workbench on http://localhost:${PORT}`);
   console.log(KEY ? 'Axioms key loaded from environment or .env.' : 'AXIOMS_API_KEY not set: Axioms and SimplyCodes calls will fail until it is.');
 });

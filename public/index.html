@@ -114,9 +114,14 @@ const fmtDate = s => s ? new Date(s).toLocaleDateString('en-US', { month: 'short
 const pct = n => n == null ? '—' : `${Math.round(n * (n <= 1 ? 100 : 1))}%`;
 const safeUrl = u => /^https:\/\//i.test(u || '') ? u : null;
 
-async function api(path, opts) {
-  const r = await fetch(path, opts);
+async function api(path, opts = {}, retried) {
+  const headers = { ...(opts.headers || {}), 'x-demo-pass': localStorage.getItem('demoPass') || '' };
+  const r = await fetch(path, { ...opts, headers });
   const j = await r.json();
+  if (r.status === 401 && j.passcode && !retried) {
+    const p = window.prompt('Demo passcode (protects the live Axioms and SimplyCodes calls):');
+    if (p) { localStorage.setItem('demoPass', p.trim()); return api(path, opts, true); }
+  }
   if (!r.ok) throw new Error(j.error || r.statusText);
   return j;
 }
@@ -184,7 +189,7 @@ async function selectGift(g) {
     <div class="step" id="truth"></div>
     <div class="step" id="store"></div>`;
   renderTruth(g);
-  const d = await api(`/api/domain?giftId=${g.giftId}`).catch(e => ({ error: e.message }));
+  const d = await api(`/api/domain?giftId=${g.giftId}&registryId=${encodeURIComponent($('#regId')?.value?.trim() || '')}`).catch(e => ({ error: e.message }));
   if (!d.domain) {
     $('#domainLine').innerHTML = `<span class="warn">Couldn't confirm this gift's store, so no store check or codes. We don't guess domains.</span>`;
     $('#store').innerHTML = '';
