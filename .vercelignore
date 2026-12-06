@@ -1,0 +1,8 @@
+.env
+.env.*
+!.env.example
+.cache/
+.claude/
+.DS_Store
+node_modules/
+*.log
