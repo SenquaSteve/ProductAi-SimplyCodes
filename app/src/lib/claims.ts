@@ -16,8 +16,8 @@ import { getEnv } from "@/lib/env";
 export interface ClaimRecord {
   giftId: string;
   userId: string;
+  /** Display name only (first name, last initial). No email is stored. */
   name: string;
-  email: string;
   claimedAt: string;
   expiresAt: string;
 }
@@ -61,10 +61,14 @@ if cur then
   if tonumber(c.expiresMs) > now then return cur end
 end
 local held = 0
-local all = redis.call('HVALS', KEYS[1])
-for i = 1, #all do
-  local c = cjson.decode(all[i])
-  if c.userId == ARGV[2] and tonumber(c.expiresMs) > now then held = held + 1 end
+local all = redis.call('HGETALL', KEYS[1])
+for i = 1, #all, 2 do
+  local c = cjson.decode(all[i + 1])
+  if tonumber(c.expiresMs) <= now then
+    redis.call('HDEL', KEYS[1], all[i])
+  elseif c.userId == ARGV[2] then
+    held = held + 1
+  end
 end
 if held >= tonumber(ARGV[5]) then return 'LIMIT' end
 redis.call('HSET', KEYS[1], ARGV[1], ARGV[3])

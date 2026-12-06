@@ -44,7 +44,8 @@ interface Props {
    * Left out for the curated demo gifts, whose Claim button stays a local toggle.
    */
   claiming?: {
-    configured: boolean;
+    /** True until the site has said whether anyone holds this gift. */
+    loading: boolean;
     signedIn: boolean;
     claim?: GiftClaim;
     busy: boolean;
@@ -358,12 +359,10 @@ export function RegistryCard({
                 </>
               )}
             </button>
-          ) : !claiming.configured ? (
-            <span
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-stone-200 bg-stone-50 px-3 py-1 text-xs font-medium text-stone-500"
-              title="Sign-in and the shared claims store are not configured on this site"
-            >
-              Claiming not set up
+          ) : claiming.loading ? (
+            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-stone-200 bg-stone-50 px-3 py-1 text-xs font-medium text-stone-500">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              Checking claims
             </span>
           ) : claim?.mine ? (
             <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-600 px-3 py-1 text-xs font-semibold text-white">
@@ -443,7 +442,8 @@ export function RegistryCard({
           <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-3">
             <p className="text-xs leading-relaxed text-emerald-950">
               <strong>This gift is held for you until {formatUntil(claim.expiresAt)}.</strong>{" "}
-              Buy it through MyRegistry so the charity sees it is taken and it comes off the list.
+              MyRegistry shows the charity&apos;s shipping address and sends you to the store. After you pay,
+              press &quot;I Bought this Gift Already&quot; there so it comes off the charity&apos;s list.
             </p>
             <div className="mt-2.5 flex flex-wrap items-center gap-2">
               {item.purchaseUrl ? (

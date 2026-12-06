@@ -82,28 +82,48 @@ export default function HomePage() {
   });
   const [claimBusy, setClaimBusy] = useState<Record<string, boolean>>({});
   const [claimErrors, setClaimErrors] = useState<Record<string, string>>({});
-  const claimsRegistryRef = useRef(registryId);
-  claimsRegistryRef.current = registryId;
+  // Until the site has answered once, nobody knows whether claiming is switched on.
+  const [claimsLoaded, setClaimsLoaded] = useState(false);
+  const [signInFailed, setSignInFailed] = useState(false);
+  const claimsSeq = useRef(0);
 
   const loadClaims = useCallback(async (id: number) => {
+    // Only the newest request may update the screen: a slow, older answer (an earlier poll, or a
+    // registry the donor has left) must not overwrite a newer one.
+    const seq = ++claimsSeq.current;
     try {
       const res = await fetch(`/api/claims?registryId=${id}`, { cache: "no-store" });
       const json = await res.json();
-      // A slow answer for a registry the donor has already left must not overwrite the current one.
-      if (res.ok && claimsRegistryRef.current === id) setClaims(json as ClaimsState);
+      if (res.ok && seq === claimsSeq.current) {
+        setClaims(json as ClaimsState);
+        setClaimsLoaded(true);
+      }
     } catch {
       // Keep the last known claims; the next poll retries.
     }
   }, []);
 
-  // Other donors claim gifts too: refresh while the tab is visible.
+  const sharedClaiming = claimsLoaded && claims.configured;
+
+  // Load once, then, where shared claiming is on, refresh while the tab is visible: other donors claim gifts too.
   useEffect(() => {
     void loadClaims(registryId);
+  }, [registryId, loadClaims]);
+  useEffect(() => {
+    if (!sharedClaiming || sourceMode !== "myregistry") return;
     const timer = setInterval(() => {
       if (document.visibilityState === "visible") void loadClaims(registryId);
     }, 15000);
     return () => clearInterval(timer);
-  }, [registryId, loadClaims]);
+  }, [sharedClaiming, sourceMode, registryId, loadClaims]);
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("signin") !== "failed") return;
+    setSignInFailed(true);
+    url.searchParams.delete("signin");
+    window.history.replaceState(null, "", url.pathname + url.search);
+  }, []);
 
   const changeClaim = useCallback(
     async (item: RegistryItem, method: "POST" | "DELETE") => {
@@ -128,6 +148,8 @@ export default function HomePage() {
             ...prev,
             [giftId]: json.error || `Could not update the claim (HTTP ${res.status})`,
           }));
+          // The card itself shows who holds the gift after the refresh; the notice need not stay.
+          setTimeout(() => setClaimErrors((prev) => ({ ...prev, [giftId]: "" })), 8000);
         }
       } catch {
         setClaimErrors((prev) => ({
@@ -241,7 +263,7 @@ export default function HomePage() {
 
   const stats = useMemo(() => {
     // Live list: every claim counts as taken, but only the donor's own claims come out of their budget.
-    const live = sourceMode === "myregistry";
+    const live = sourceMode === "myregistry" && sharedClaiming;
     const claimOf = (i: RegistryItem) => (i.giftId ? claims.claims[i.giftId] : undefined);
     const claimedItems = activeItems.filter((i) => (live ? Boolean(claimOf(i)) : i.claimed));
     const claimedTotal = claimedItems
@@ -264,7 +286,7 @@ export default function HomePage() {
       verifiedStores,
       totalWorkingCodes,
     };
-  }, [activeItems, verifications, donorBudget, sourceMode, claims]);
+  }, [activeItems, verifications, donorBudget, sourceMode, claims, sharedClaiming]);
 
   function handleToggleClaim(id: string) {
     if (sourceMode === "curated") {
@@ -386,7 +408,7 @@ export default function HomePage() {
           </div>
 
           <div className="flex items-center gap-2">
-            {claims.configured &&
+            {sharedClaiming &&
               (claims.viewer ? (
                 <form action="/sign-out" method="post" className="flex items-center gap-2">
                   <span className="hidden text-xs text-stone-600 sm:inline">
@@ -436,6 +458,15 @@ export default function HomePage() {
       </header>
 
       <SeasonBar />
+
+      {signInFailed && (
+        <div role="alert" className="mx-auto mt-3 flex max-w-6xl items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-950 sm:px-6">
+          <span>Sign-in did not finish, so nothing was claimed. Please try again.</span>
+          <button onClick={() => setSignInFailed(false)} className="text-xs font-semibold underline">
+            Dismiss
+          </button>
+        </div>
+      )}
 
       <main className="mx-auto max-w-6xl px-4 pt-6 sm:px-6">
         {/* Hero Banner */}
@@ -714,9 +745,11 @@ export default function HomePage() {
                   onToggleClaim={handleToggleClaim}
                   onTrace={pushTrace}
                   claiming={
-                    item.source === "myregistry" && item.giftId
-                      ? {
-                          configured: claims.configured,
+                    // Shared claiming replaces the local toggle only where the site has it switched on.
+                    item.source !== "myregistry" || !item.giftId || (claimsLoaded && !claims.configured)
+                      ? undefined
+                      : {
+                          loading: !claimsLoaded,
                           signedIn: Boolean(claims.viewer),
                           claim: claims.claims[item.giftId],
                           busy: Boolean(claimBusy[item.giftId]),
@@ -724,7 +757,6 @@ export default function HomePage() {
                           onClaim: () => void changeClaim(item, "POST"),
                           onRelease: () => void changeClaim(item, "DELETE"),
                         }
-                      : undefined
                   }
                 />
               ))}
