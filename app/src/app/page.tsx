@@ -10,6 +10,7 @@ import {
   QUICK_ADD_PRESETS,
 } from "@/lib/registry-seed";
 import type {
+  ClaimsState,
   McpTraceEntry,
   MerchantVerificationData,
   SimplyCodesOffer,
@@ -143,6 +144,106 @@ export default function HomePage() {
   const [traces, setTraces] = useState<McpTraceEntry[]>([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [showRest, setShowRest] = useState(false);
+
+  // Shared gift claims (sign-in + claims store). Without them the Claim button is a local toggle.
+  const [claims, setClaims] = useState<ClaimsState>({
+    configured: false,
+    viewer: null,
+    claims: {},
+    maxPerPerson: 5,
+  });
+  const [claimBusy, setClaimBusy] = useState<Record<string, boolean>>({});
+  const [claimErrors, setClaimErrors] = useState<Record<string, string>>({});
+  const [claimsLoaded, setClaimsLoaded] = useState(false);
+  const [signInFailed, setSignInFailed] = useState(false);
+  const claimsSeq = useRef(0);
+
+  const loadClaims = useCallback(async (id: number) => {
+    // Only the newest request may update the screen.
+    const seq = ++claimsSeq.current;
+    try {
+      const res = await fetch(`/api/claims?registryId=${id}`, { cache: "no-store" });
+      const json = await res.json();
+      if (res.ok && seq === claimsSeq.current) {
+        setClaims(json as ClaimsState);
+        setClaimsLoaded(true);
+      }
+    } catch {
+      // Keep the last known claims; the next poll retries.
+    }
+  }, []);
+
+  const sharedClaiming = claimsLoaded && claims.configured;
+
+  useEffect(() => {
+    void loadClaims(registryId);
+  }, [registryId, loadClaims]);
+  useEffect(() => {
+    if (!sharedClaiming || sourceMode !== "myregistry") return;
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") void loadClaims(registryId);
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [sharedClaiming, sourceMode, registryId, loadClaims]);
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("signin") !== "failed") return;
+    setSignInFailed(true);
+    url.searchParams.delete("signin");
+    window.history.replaceState(null, "", url.pathname + url.search);
+  }, []);
+
+  const changeClaim = useCallback(
+    async (item: RegistryItem, method: "POST" | "DELETE") => {
+      if (!item.giftId) return;
+      const giftId = item.giftId;
+      const id = registryId;
+      setClaimBusy((prev) => ({ ...prev, [giftId]: true }));
+      setClaimErrors((prev) => ({ ...prev, [giftId]: "" }));
+      try {
+        const res = await fetch("/api/claims", {
+          method,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ registryId: id, giftId }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (res.status === 401) {
+          window.location.href = "/sign-in";
+          return;
+        }
+        if (!res.ok) {
+          setClaimErrors((prev) => ({
+            ...prev,
+            [giftId]: json.error || `Could not update the claim (HTTP ${res.status})`,
+          }));
+          setTimeout(() => setClaimErrors((prev) => ({ ...prev, [giftId]: "" })), 8000);
+        }
+      } catch {
+        setClaimErrors((prev) => ({
+          ...prev,
+          [giftId]: "Could not reach the site. Check your connection and try again.",
+        }));
+      } finally {
+        await loadClaims(id);
+        setClaimBusy((prev) => ({ ...prev, [giftId]: false }));
+      }
+    },
+    [registryId, loadClaims]
+  );
+
+  const claimingFor = (item: RegistryItem) =>
+    item.source !== "myregistry" || !item.giftId || (claimsLoaded && !claims.configured)
+      ? undefined
+      : {
+          loading: !claimsLoaded,
+          signedIn: Boolean(claims.viewer),
+          claim: claims.claims[item.giftId],
+          busy: Boolean(claimBusy[item.giftId]),
+          error: claimErrors[item.giftId] || undefined,
+          onClaim: () => void changeClaim(item, "POST"),
+          onRelease: () => void changeClaim(item, "DELETE"),
+        };
 
   // Budget planner
   const [budgetInput, setBudgetInput] = useState("250");
@@ -336,7 +437,12 @@ export default function HomePage() {
     setPlanning(true);
     try {
       const pool = provenItems.length > 0 ? provenItems : activeItems;
-      const candidates = pool.filter((i) => !i.claimed && i.estimatedPrice > 0);
+      const candidates = pool.filter(
+        (i) =>
+          !i.claimed &&
+          i.estimatedPrice > 0 &&
+          !(sharedClaiming && i.giftId && claims.claims[i.giftId])
+      );
       const stores = Array.from(new Set(provenItems.map((i) => i.merchant))).slice(0, 8);
       const percents: Record<string, number> = {};
       const codes: Record<string, StoreCode> = {};
@@ -463,6 +569,28 @@ export default function HomePage() {
             </span>
             <span className="season-display text-xl text-stone-900">GiftForward</span>
           </div>
+          <div className="flex items-center gap-2">
+            {sharedClaiming &&
+              (claims.viewer ? (
+                <form action="/sign-out" method="post" className="flex items-center gap-2">
+                  <span className="hidden text-xs text-stone-600 sm:inline">
+                    Signed in as <strong className="text-stone-900">{claims.viewer.displayName}</strong>
+                  </span>
+                  <button
+                    type="submit"
+                    className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50"
+                  >
+                    Sign out
+                  </button>
+                </form>
+              ) : (
+                <a
+                  href="/sign-in"
+                  className="rounded-xl bg-[var(--season-deep)] px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90"
+                >
+                  Sign in or sign up
+                </a>
+              ))}
           <button
             onClick={() => setDrawerOpen(true)}
             className="inline-flex items-center gap-2 rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50"
@@ -474,10 +602,20 @@ export default function HomePage() {
               {liveMcpCount}
             </span>
           </button>
+          </div>
         </div>
       </header>
 
       <SeasonBar />
+
+      {signInFailed && (
+        <div role="alert" className="mx-auto mt-3 flex max-w-5xl items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-950 sm:px-6">
+          <span>Sign-in did not finish, so nothing was claimed. Please try again.</span>
+          <button onClick={() => setSignInFailed(false)} className="text-xs font-semibold underline">
+            Dismiss
+          </button>
+        </div>
+      )}
 
       <main className="mx-auto max-w-5xl px-4 pt-6 sm:px-6">
         <section className="season-hero rounded-3xl px-6 py-8 text-white sm:px-10 sm:py-10">
@@ -748,6 +886,7 @@ export default function HomePage() {
                     verifyingMerchant={Boolean(scanningMerchants[item.merchant])}
                     onToggleClaim={handleToggleClaim}
                     onTrace={pushTrace}
+                    claiming={claimingFor(item)}
                   />
                 ))}
               </div>
@@ -777,6 +916,7 @@ export default function HomePage() {
                           verifyingMerchant={Boolean(scanningMerchants[item.merchant])}
                           onToggleClaim={handleToggleClaim}
                           onTrace={pushTrace}
+                    claiming={claimingFor(item)}
                         />
                       ))}
                     </div>
