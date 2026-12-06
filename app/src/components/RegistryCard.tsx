@@ -31,6 +31,7 @@ import type {
   LivePriceResult,
   McpTraceEntry,
   MerchantVerificationData,
+  GiftClaim,
   RegistryItem,
   TruthConsultData,
   VerifyCodeData,
@@ -45,6 +46,22 @@ interface Props {
   onCheckoutLoaded?: (merchant: string, data: CheckoutResolveData) => void;
   onToggleClaim: (id: string) => void;
   onTrace: (trace: McpTraceEntry) => void;
+  /** Shared, signed-in claiming. Left out where the site has it switched off. */
+  claiming?: {
+    loading: boolean;
+    signedIn: boolean;
+    claim?: GiftClaim;
+    busy: boolean;
+    error?: string;
+    onClaim: () => void;
+    onRelease: () => void;
+  };
+}
+
+function formatUntil(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "the hold ends";
+  return d.toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" });
 }
 
 function formatDate(iso?: string | null): string {
@@ -67,7 +84,10 @@ export function RegistryCard({
   onCheckoutLoaded,
   onToggleClaim,
   onTrace,
+  claiming,
 }: Props) {
+  const claim = claiming?.claim;
+  const isClaimed = claiming ? Boolean(claim) : item.claimed;
   const [activeTab, setActiveTab] = useState<
     null | "truth" | "deals" | "price"
   >(null);
@@ -300,7 +320,7 @@ export function RegistryCard({
   return (
     <article
       className={`flex flex-col rounded-2xl border bg-white transition-all ${
-        item.claimed
+        isClaimed
           ? "border-emerald-300 ring-1 ring-emerald-200"
           : "border-stone-200/90 hover:border-stone-300 shadow-xs"
       }`}
@@ -478,19 +498,97 @@ export function RegistryCard({
               {activeTab === tab ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
             </button>
           ))}
-          <button
-            onClick={() => onToggleClaim(item.id)}
-            aria-pressed={item.claimed}
-            className={`ml-auto inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-              item.claimed
-                ? "bg-emerald-700 text-white hover:bg-emerald-800"
-                : "bg-[var(--season-accent)] text-white hover:brightness-110"
-            }`}
-          >
-            {item.claimed ? <Check className="h-3.5 w-3.5" /> : <HeartHandshake className="h-3.5 w-3.5" />}
-            {item.claimed ? "Claimed" : "Claim this gift"}
-          </button>
+          {!claiming ? (
+  <button
+              onClick={() => onToggleClaim(item.id)}
+              aria-pressed={item.claimed}
+              className={`ml-auto inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                item.claimed
+                  ? "bg-emerald-700 text-white hover:bg-emerald-800"
+                  : "bg-[var(--season-accent)] text-white hover:brightness-110"
+              }`}
+            >
+              {item.claimed ? <Check className="h-3.5 w-3.5" /> : <HeartHandshake className="h-3.5 w-3.5" />}
+              {item.claimed ? "Claimed" : "Claim this gift"}
+            </button>
+          ) : claiming.loading ? (
+            <span className="ml-auto inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold border border-stone-200 bg-stone-50 text-stone-500">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              Checking claims
+            </span>
+          ) : claim?.mine ? (
+            <span className="ml-auto inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold bg-emerald-700 text-white">
+              <Check className="h-3.5 w-3.5" />
+              Claimed by you
+            </span>
+          ) : claim ? (
+            <span className="ml-auto inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold bg-stone-200 text-stone-700">
+              <Check className="h-3.5 w-3.5" />
+              Claimed by {claim.by}
+            </span>
+          ) : !claiming.signedIn ? (
+            <a
+              href="/sign-in"
+              className="ml-auto inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold bg-[var(--season-accent)] text-white transition hover:brightness-110"
+            >
+              <HeartHandshake className="h-3.5 w-3.5" />
+              Sign in to claim
+            </a>
+          ) : (
+            <button
+              onClick={claiming.onClaim}
+              disabled={claiming.busy}
+              className="ml-auto inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold bg-[var(--season-accent)] text-white transition hover:brightness-110 disabled:opacity-60"
+            >
+              {claiming.busy ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <HeartHandshake className="h-3.5 w-3.5" />
+              )}
+              Claim this gift
+            </button>
+          )}
         </div>
+
+        {claiming?.error && (
+          <p role="alert" className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs text-rose-900">
+            {claiming.error}
+          </p>
+        )}
+
+        {claiming && claim?.mine && (
+          <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-3">
+            <p className="text-xs leading-relaxed text-emerald-950">
+              <strong>This gift is held for you until {formatUntil(claim.expiresAt)}.</strong>{" "}
+              MyRegistry shows the charity&rsquo;s shipping address and sends you to the store. After you pay,
+              press &ldquo;I Bought this Gift Already&rdquo; there so it comes off the charity&rsquo;s list.
+            </p>
+            <div className="mt-2.5 flex flex-wrap items-center gap-2">
+              {item.purchaseUrl ? (
+                <a
+                  href={item.purchaseUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800"
+                >
+                  Buy on MyRegistry
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              ) : (
+                <span className="text-xs text-emerald-900">
+                  MyRegistry gave no purchase link for this gift. Open the registry to buy it.
+                </span>
+              )}
+              <button
+                onClick={claiming.onRelease}
+                disabled={claiming.busy}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 disabled:opacity-60"
+              >
+                Release claim
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Expandable Panel: Axioms Truth Graph (axioms_consult + axioms_check) */}
