@@ -1,20 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  Activity,
-  BadgeCheck,
-  Filter,
-  Gift,
-  Globe,
-  Heart,
-  Loader2,
-  Plus,
-  RefreshCw,
-  Search,
-  ShieldCheck,
-  Sparkles,
-} from "lucide-react";
+import { Activity, Gift, Loader2, Plus, Search } from "lucide-react";
 import { McpTraceDrawer } from "@/components/McpTraceDrawer";
 import { RegistryCard } from "@/components/RegistryCard";
 import SeasonBar from "@/components/SeasonBar";
@@ -71,13 +58,11 @@ export default function HomePage() {
   const scannedRef = useRef<Set<string>>(new Set());
   const [traces, setTraces] = useState<McpTraceEntry[]>([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [showRest, setShowRest] = useState(false);
 
-  // Donor budget tracker
-  const [donorBudget, setDonorBudget] = useState(250);
 
   // Live custom wish intake bar
   const [wishInput, setWishInput] = useState("");
-  const [childInput, setChildInput] = useState("");
   const [addingWish, setAddingWish] = useState(false);
 
   const pushTrace = useCallback((trace: McpTraceEntry) => {
@@ -163,7 +148,7 @@ export default function HomePage() {
   useEffect(() => {
     const uniqueMerchants = Array.from(
       new Set(activeItems.map((i) => i.merchant))
-    ).slice(0, 10);
+    ).slice(0, 40);
     uniqueMerchants.forEach((m) => {
       void verifyMerchant(m);
     });
@@ -188,11 +173,31 @@ export default function HomePage() {
     return {
       claimedCount: claimedItems.length,
       claimedTotal,
-      remainingBudget: donorBudget - claimedTotal,
       verifiedStores,
       totalWorkingCodes,
     };
-  }, [activeItems, verifications, donorBudget]);
+  }, [activeItems, verifications]);
+
+  // Gifts whose store has codes SimplyCodes has proven lead the list. The rest
+  // stay one click away, so nothing is hidden, only moved out of the way.
+  const { provenItems, otherItems, checkingStores } = useMemo(() => {
+    if (sourceMode !== "myregistry") {
+      return { provenItems: activeItems, otherItems: [], checkingStores: false };
+    }
+    const hasProvenCodes = (merchant: string) => {
+      const v = verifications[merchant];
+      return v?.verdict === "VERIFIED_OK" && (v.workingCount ?? 1) > 0;
+    };
+    const proven = activeItems.filter((i) => hasProvenCodes(i.merchant));
+    const others = activeItems.filter((i) => !hasProvenCodes(i.merchant));
+    const checking = activeItems.some(
+      (i) => !verifications[i.merchant] && i.merchant !== "unknown"
+    );
+    return { provenItems: proven, otherItems: others, checkingStores: checking };
+  }, [sourceMode, activeItems, verifications]);
+  const noneProven = provenItems.length === 0 && !checkingStores;
+  const mainItems = noneProven ? activeItems : provenItems;
+  const restItems = noneProven ? [] : otherItems;
 
   function handleToggleClaim(id: string) {
     if (sourceMode === "curated") {
@@ -238,7 +243,6 @@ export default function HomePage() {
         body: JSON.stringify({
           mode: "parse_wish",
           rawInput: wishInput.trim(),
-          childName: childInput.trim() || undefined,
         }),
       });
       const json = await res.json();
@@ -254,7 +258,6 @@ export default function HomePage() {
         setCuratedItems((prev) => [newItem, ...prev]);
         setSourceMode("curated");
         setWishInput("");
-        setChildInput("");
         void verifyMerchant(newItem.merchant, true);
       }
     } finally {
@@ -285,239 +288,86 @@ export default function HomePage() {
   }
 
   const liveMcpCount = traces.filter((t) => !t.cached).length;
-  const activeServersCount = new Set(
-    traces.filter((t) => t.server !== "gemini").map((t) => t.server)
-  ).size;
 
   return (
     <div className="min-h-screen pb-20">
-      {/* Top Navigation */}
       <header className="sticky top-0 z-30 border-b border-stone-200/80 bg-[var(--season-paper)]/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/buy-or-bye-logo.jpg"
-              alt="Buy or Bye."
-              className="h-10 w-auto rounded-lg object-cover shadow-xs ring-1 ring-stone-200"
-            />
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-base font-extrabold tracking-tight text-stone-900">
-                  Buy or Bye.
-                </span>
-                <span className="hidden rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-900 sm:inline">
-                  3 MCP Servers + Gemini 4 Neon
-                </span>
-              </div>
-              <p className="text-[11px] text-stone-500">
-                Good deal? Buy. Bad deal? Bye. · MyRegistry × Axioms.ai × SimplyCodes × Gemini 4 Neon
-              </p>
-            </div>
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--season-deep)]">
+              <Gift className="h-5 w-5 text-[var(--season-gold)]" />
+            </span>
+            <span className="season-display text-xl text-stone-900">GiftForward</span>
           </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => {
-                const unique = Array.from(
-                  new Set(activeItems.map((i) => i.merchant))
-                );
-                unique.forEach((m) => void verifyMerchant(m, true));
-              }}
-              className="hidden items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50 sm:inline-flex"
-              title="Re-scan visible stores via free get_merchant_verification"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Re-scan Stores
-            </button>
-
-            <button
-              onClick={() => setDrawerOpen(true)}
-              className="inline-flex items-center gap-2 season-dark rounded-xl bg-[var(--season-deep)] px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-[var(--season-deeper)]"
-            >
-              <Activity className="h-3.5 w-3.5 text-emerald-300" />
-              Live MCP Proof
-              <span className="rounded-full bg-emerald-400/20 px-1.5 py-0.5 font-mono text-[11px] text-emerald-200">
-                {liveMcpCount}
-              </span>
-            </button>
-          </div>
+          <button
+            onClick={() => setDrawerOpen(true)}
+            className="inline-flex items-center gap-2 rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50"
+            title="Every live call this page has made to MyRegistry, Axioms and SimplyCodes"
+          >
+            <Activity className="h-3.5 w-3.5" />
+            Live proof
+            <span className="rounded-full bg-stone-100 px-1.5 py-0.5 font-mono text-[11px] text-stone-700">
+              {liveMcpCount}
+            </span>
+          </button>
         </div>
       </header>
 
       <SeasonBar />
 
-      <main className="mx-auto max-w-6xl px-4 pt-6 sm:px-6">
-        {/* Hero Banner */}
-        <section className="season-hero season-dark rounded-3xl p-6 text-white shadow-lg sm:p-8">
-          <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
-            <div className="max-w-2xl">
-              <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-emerald-200">
-                <Heart className="h-3.5 w-3.5 text-rose-300" />
-                {sourceMode === "myregistry"
-                  ? `${registryInfo?.title || "Children's Action Network SantaCAN"} · ${
-                      registryInfo?.city || "Los Angeles"
-                    }, ${registryInfo?.state || "CA"} (MyRegistry #${registryId})`
-                  : "Westside Kids Holiday Giving Tree · Curated Toys & Baby Essentials"}
-              </div>
-              <h1 className="season-display mt-3 text-[28px] leading-[1.15] sm:text-4xl">
-                Good deal? Buy. Bad deal? Bye.
-              </h1>
-              <p className="mt-2 text-sm leading-relaxed text-emerald-100/85">
-                Reads real public charity wish lists live from{" "}
-                <strong className="text-white">MyRegistry MCP</strong>, vets
-                whether each gift is worth buying via{" "}
-                <strong className="text-white">Axioms.ai Truth Graph</strong>,
-                checks live retail prices with{" "}
-                <strong className="text-white">Gemini 4 Neon</strong>, and
-                verifies promo codes live with{" "}
-                <strong className="text-white">SimplyCodes</strong>. No
-                hallucinated savings—ever.
-              </p>
-            </div>
-
-            {/* Budget & Live MCP Impact Card */}
-            <div className="grid shrink-0 grid-cols-3 gap-2.5 rounded-2xl bg-white/10 p-4 backdrop-blur-xs sm:min-w-[340px]">
-              <div>
-                <div className="text-[11px] text-emerald-200">Donor Budget</div>
-                <div className="mt-0.5 text-lg font-extrabold">
-                  ${donorBudget}
-                </div>
-                <input
-                  type="range"
-                  min={100}
-                  max={500}
-                  step={25}
-                  value={donorBudget}
-                  onChange={(e) => setDonorBudget(Number(e.target.value))}
-                  className="mt-1 h-1 w-full accent-emerald-300"
-                  aria-label="Donor holiday budget"
-                />
-              </div>
-
-              <div className="border-l border-white/15 pl-3">
-                <div className="text-[11px] text-emerald-200">Claimed</div>
-                <div className="mt-0.5 text-lg font-extrabold">
-                  {stats.claimedCount}/{activeItems.length}
-                </div>
-                <div
-                  className={`text-[11px] ${
-                    stats.remainingBudget < 0
-                      ? "text-rose-300"
-                      : "text-emerald-200"
-                  }`}
-                >
-                  {stats.remainingBudget >= 0
-                    ? `$${stats.remainingBudget} left`
-                    : `$${Math.abs(stats.remainingBudget)} over`}
-                </div>
-              </div>
-
-              <div className="border-l border-white/15 pl-3">
-                <div className="text-[11px] text-emerald-200">Live Codes</div>
-                <div className="mt-0.5 text-lg font-extrabold text-emerald-300">
-                  {stats.totalWorkingCodes}
-                </div>
-                <div className="text-[11px] text-emerald-200">
-                  {activeServersCount}/3 MCP servers
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Tools Integrated Strip */}
-          <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-white/15 pt-4 text-[11px]">
-            <span className="font-bold uppercase tracking-wider text-emerald-200/90">
-              Tools Integrated:
+      <main className="mx-auto max-w-5xl px-4 pt-6 sm:px-6">
+        <section className="season-hero rounded-3xl px-6 py-8 text-white sm:px-10 sm:py-10">
+          <h1 className="season-display text-[30px] leading-[1.12] sm:text-[42px]">
+            Give smarter. Make every gift count.
+          </h1>
+          <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-white/85">
+            Pick a wish from a real charity list. For each gift we show what the research says, and
+            only the promo codes that have been proven to work.
+          </p>
+          <p className="mt-5 text-sm text-white/80">
+            <span className="font-semibold text-white">
+              {sourceMode === "myregistry"
+                ? registryInfo?.title || "Children\u2019s Action Network SantaCAN"
+                : "Demo wishes"}
             </span>
-            <span className="rounded-full bg-white/10 px-2.5 py-1 text-white/95">
-              <strong>MyRegistry MCP</strong> · get_registry, list_gifts_registry, search_registries
-            </span>
-            <span className="rounded-full bg-white/10 px-2.5 py-1 text-white/95">
-              <strong>Axioms.ai Truth MCP</strong> · axioms_consult, axioms_check
-            </span>
-            <span className="rounded-full bg-white/10 px-2.5 py-1 text-white/95">
-              <strong>SimplyCodes Deals MCP</strong> · get_merchant_verification, axioms_resolve_checkout, verify_promo_code, report_code_outcome
-            </span>
-            <span className="rounded-full bg-white/10 px-2.5 py-1 text-white/95">
-              <strong>Gemini 4 Neon</strong> · Google Search live prices
-            </span>
-          </div>
+            {sourceMode === "myregistry" && registryInfo?.city ? `, ${registryInfo.city}` : ""}
+            {!(sourceMode === "myregistry" && loadingRegistry) && (
+              <>
+                {" · "}
+                {activeItems.length} {activeItems.length === 1 ? "gift" : "gifts"}
+                {stats.verifiedStores > 0 &&
+                  ` · ${stats.verifiedStores} ${stats.verifiedStores === 1 ? "store" : "stores"} with proven codes`}
+              </>
+            )}
+          </p>
         </section>
 
-        {/* Source Switcher: Live MyRegistry vs Curated Kids Toy Drive */}
-        <section className="mt-6 flex flex-col gap-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex rounded-xl bg-stone-100 p-1">
-              <button
-                onClick={() => setSourceMode("myregistry")}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
-                  sourceMode === "myregistry"
-                    ? "bg-[var(--season-deep)] text-white shadow-xs"
-                    : "text-stone-600 hover:text-stone-900"
-                }`}
-              >
-                <Globe className="h-3.5 w-3.5" />
-                Live MyRegistry (SantaCAN LA #{registryId})
-              </button>
-              <button
-                onClick={() => setSourceMode("curated")}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
-                  sourceMode === "curated"
-                    ? "bg-[var(--season-deep)] text-white shadow-xs"
-                    : "text-stone-600 hover:text-stone-900"
-                }`}
-              >
-                <Gift className="h-3.5 w-3.5" />
-                Kids Toys &amp; Baby Tree + Custom Add
-              </button>
-            </div>
-
-            {sourceMode === "myregistry" && (
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  onClick={() => setCoveredOnly((v) => !v)}
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
-                    coveredOnly
-                      ? "border-indigo-300 bg-indigo-50 text-indigo-800"
-                      : "border-stone-200 bg-white text-stone-600 hover:bg-stone-50"
-                  }`}
-                >
-                  <Filter className="h-3.5 w-3.5" />
-                  {coveredOnly
-                    ? `Axioms-Covered Only (${registryInfo?.coveredCount ?? "…"})`
-                    : `Showing Top ${myRegistryItems.length} of ${
-                        registryInfo?.totalGifts ?? "…"
-                      } Gifts`}
-                </button>
-              </div>
-            )}
-          </div>
-
+        <section className="mt-5">
           {sourceMode === "myregistry" ? (
-            <div>
-              <form
-                onSubmit={handleSearchRegistries}
-                className="flex flex-col gap-2 sm:flex-row"
-              >
+            <>
+              <form onSubmit={handleSearchRegistries} className="flex flex-col gap-2 sm:flex-row">
+                <label htmlFor="registry-search" className="sr-only">
+                  Find another charity gift list
+                </label>
                 <input
+                  id="registry-search"
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search any public MyRegistry charity/holiday GiftList (e.g. 'Santacan', 'Toy Drive', 'Children')…"
-                  className="flex-1 rounded-xl border border-stone-300 px-3.5 py-2 text-sm focus:border-emerald-700 focus:outline-none"
+                  placeholder="Find another charity gift list, for example Toy Drive"
+                  className="flex-1 rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm focus:border-[var(--season-deep)] focus:outline-none"
                 />
                 <button
                   type="submit"
                   disabled={searchingRegistries || !searchQuery.trim()}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-stone-900 px-4 py-2 text-xs font-semibold text-white hover:bg-stone-800 disabled:opacity-50"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--season-deep)] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[var(--season-deeper)] disabled:opacity-50"
                 >
                   {searchingRegistries ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
-                    <Search className="h-3.5 w-3.5" />
+                    <Search className="h-4 w-4" />
                   )}
-                  Search MyRegistry MCP
+                  Search lists
                 </button>
               </form>
 
@@ -530,101 +380,94 @@ export default function HomePage() {
                         setSearchResults([]);
                         void loadMyRegistry(r.registryId);
                       }}
-                      className="rounded-xl border border-stone-200 bg-stone-50 px-3 py-1.5 text-left text-xs hover:border-emerald-500 hover:bg-emerald-50"
+                      className="rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-left text-xs hover:border-[var(--season-deep)]"
                     >
                       <span className="font-bold text-stone-900">
                         {[r.firstName, r.lastName].filter(Boolean).join(" ") ||
                           `List #${r.registryId}`}
                       </span>
-                      <span className="ml-1.5 text-stone-500">
-                        #{r.registryId}
-                        {r.city ? ` · ${r.city}, ${r.state}` : ""}
-                      </span>
+                      {r.city && <span className="ml-1.5 text-stone-500">{r.city}, {r.state}</span>}
                     </button>
                   ))}
                 </div>
               )}
-            </div>
+            </>
           ) : (
-            <div>
-              <form
-                onSubmit={handleAddCustomWish}
-                className="flex flex-col gap-2.5 sm:flex-row"
-              >
+            <>
+              <form onSubmit={handleAddCustomWish} className="flex flex-col gap-2 sm:flex-row">
+                <label htmlFor="wish-input" className="sr-only">
+                  Add a wish
+                </label>
                 <input
-                  type="text"
-                  value={childInput}
-                  onChange={(e) => setChildInput(e.target.value)}
-                  placeholder="Kid / Family (optional)"
-                  className="rounded-xl border border-stone-300 px-3.5 py-2 text-sm focus:border-emerald-700 focus:outline-none sm:w-44"
-                />
-                <input
+                  id="wish-input"
                   type="text"
                   value={wishInput}
                   onChange={(e) => setWishInput(e.target.value)}
-                  placeholder="Add any kid's wish or paste a store URL (e.g. 'Nintendo Switch Lite at gamestop.com')"
-                  className="flex-1 rounded-xl border border-stone-300 px-3.5 py-2 text-sm focus:border-emerald-700 focus:outline-none"
+                  placeholder="Add a wish, for example Nintendo Switch Lite at gamestop.com"
+                  className="flex-1 rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm focus:border-[var(--season-deep)] focus:outline-none"
                 />
                 <button
                   type="submit"
                   disabled={addingWish || !wishInput.trim()}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--season-deep)] px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-950 disabled:opacity-50"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--season-deep)] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[var(--season-deeper)] disabled:opacity-50"
                 >
-                  <Plus className="h-4 w-4" />
-                  Add &amp; Verify Live
+                  {addingWish ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+                  Add wish
                 </button>
               </form>
-
-              <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-                <span className="inline-flex items-center gap-1 font-medium text-stone-500">
-                  <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-                  Quick live demo adds:
-                </span>
+              <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
                 {QUICK_ADD_PRESETS.map((preset) => (
                   <button
                     key={preset.label}
                     type="button"
                     onClick={() => handleQuickPreset(preset)}
-                    className="rounded-full border border-stone-200 bg-stone-50 px-3 py-1 font-medium text-stone-700 transition hover:border-emerald-500 hover:bg-emerald-50 hover:text-emerald-900"
+                    className="rounded-full border border-stone-200 bg-white px-3 py-1 font-medium text-stone-700 hover:border-[var(--season-deep)]"
                   >
                     + {preset.label}
                   </button>
                 ))}
               </div>
-            </div>
+            </>
           )}
         </section>
 
-        {/* Registry Grid */}
         <section className="mt-6">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-bold uppercase tracking-wider text-stone-600">
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <h2 className="text-base font-bold text-stone-900">
               {sourceMode === "myregistry"
-                ? `Live MyRegistry Gifts (${activeItems.length} shown${
-                    registryInfo ? ` of ${registryInfo.totalGifts} available` : ""
-                  })`
-                : `Kids & Baby Toy Drive (${activeItems.length} gifts)`}
+                ? noneProven
+                  ? `${activeItems.length} gifts`
+                  : `${provenItems.length} ${provenItems.length === 1 ? "gift" : "gifts"} with proven promo codes`
+                : "Demo wishes"}
             </h2>
-            <div className="flex flex-wrap items-center gap-3 text-xs text-stone-500">
-              <span className="inline-flex items-center gap-1">
-                <BadgeCheck className="h-3.5 w-3.5 text-emerald-600" />
-                SimplyCodes verified
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <ShieldCheck className="h-3.5 w-3.5 text-indigo-600" />
-                Axioms.ai Truth Graph
-              </span>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+              {sourceMode === "myregistry" && registryInfo && (
+                <button
+                  onClick={() => setCoveredOnly((v) => !v)}
+                  className="font-medium text-stone-600 underline decoration-stone-300 underline-offset-4 hover:text-stone-900"
+                >
+                  {coveredOnly
+                    ? `Show more of the ${registryInfo.totalGifts} on the list`
+                    : "Show only gifts with research"}
+                </button>
+              )}
+              <button
+                onClick={() => setSourceMode(sourceMode === "myregistry" ? "curated" : "myregistry")}
+                className="font-medium text-stone-600 underline decoration-stone-300 underline-offset-4 hover:text-stone-900"
+              >
+                {sourceMode === "myregistry" ? "Add your own wish" : "Back to the charity list"}
+              </button>
             </div>
           </div>
 
           {sourceMode === "myregistry" && loadingRegistry ? (
             <div className="flex items-center justify-center gap-2.5 rounded-2xl border border-stone-200 bg-white py-16 text-sm text-stone-600">
               <Loader2 className="h-5 w-5 animate-spin text-emerald-700" />
-              Loading live charity gift list from https://mcp.myregistry.com/mcp/v2…
+              Loading the charity&rsquo;s gift list from MyRegistry
             </div>
           ) : sourceMode === "myregistry" && registryError ? (
             <div className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-900">
-              <strong>Could not load MyRegistry #{registryId}:</strong>{" "}
+              <strong>Could not load this gift list.</strong>{" "}
               {registryError}
               <button
                 onClick={() => void loadMyRegistry(registryId)}
@@ -634,18 +477,59 @@ export default function HomePage() {
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              {activeItems.map((item) => (
-                <RegistryCard
-                  key={item.id}
-                  item={item}
-                  verification={verifications[item.merchant]}
-                  verifyingMerchant={Boolean(scanningMerchants[item.merchant])}
-                  onToggleClaim={handleToggleClaim}
-                  onTrace={pushTrace}
-                />
-              ))}
-            </div>
+            <>
+              {noneProven && sourceMode === "myregistry" && activeItems.length > 0 && (
+                <p className="mb-3 text-sm text-stone-600">
+                  {activeItems.some((i) => verifications[i.merchant]?.status === "error")
+                    ? "The store check with SimplyCodes did not finish, so the whole list is shown."
+                    : "SimplyCodes has no proven codes for these stores right now, so the whole list is shown."}
+                </p>
+              )}
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start">
+                {mainItems.map((item) => (
+                  <RegistryCard
+                    key={item.id}
+                    item={item}
+                    verification={verifications[item.merchant]}
+                    verifyingMerchant={Boolean(scanningMerchants[item.merchant])}
+                    onToggleClaim={handleToggleClaim}
+                    onTrace={pushTrace}
+                  />
+                ))}
+              </div>
+              {restItems.length > 0 && (
+                <div className="mt-5">
+                  <button
+                    onClick={() => setShowRest((v) => !v)}
+                    aria-expanded={showRest}
+                    className="flex w-full items-center justify-between gap-3 rounded-2xl border border-stone-200 bg-white px-5 py-3.5 text-left text-sm text-stone-700 hover:border-stone-300"
+                  >
+                    <span>
+                      {checkingStores
+                        ? `Checking stores for proven codes. ${restItems.length} more ${restItems.length === 1 ? "gift" : "gifts"} so far`
+                        : `${restItems.length} more ${restItems.length === 1 ? "gift" : "gifts"}, no proven codes right now`}
+                    </span>
+                    <span className="font-medium underline decoration-stone-300 underline-offset-4">
+                      {showRest ? "Hide" : "Show them"}
+                    </span>
+                  </button>
+                  {showRest && (
+                    <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start">
+                      {restItems.map((item) => (
+                        <RegistryCard
+                          key={item.id}
+                          item={item}
+                          verification={verifications[item.merchant]}
+                          verifyingMerchant={Boolean(scanningMerchants[item.merchant])}
+                          onToggleClaim={handleToggleClaim}
+                          onTrace={pushTrace}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
           )}
         </section>
       </main>

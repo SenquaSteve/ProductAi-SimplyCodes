@@ -1,28 +1,17 @@
 @import "tailwindcss";
 
 /*
- * Holiday themes. Both share candle gold; Christmas pairs evergreen with cranberry,
- * Hanukkah pairs midnight blue with silver. SeasonBar sets data-season on <html>.
+ * One holiday look for the whole season: evergreen and cranberry from Christmas,
+ * tekhelet blue and silver from Hanukkah, candle gold shared by both.
  */
-:root,
-html[data-season="christmas"] {
+:root {
   --season-deep: #0f3d2e; /* evergreen */
   --season-deeper: #0a2b20;
   --season-accent: #a3182f; /* cranberry */
-  --season-accent-soft: #f2a7b3;
+  --season-blue: #2f55c7; /* tekhelet blue */
+  --season-silver: #c9d6f2;
   --season-gold: #e3b34b; /* candle gold */
-  --season-paper: #faf9f6; /* snow, warm */
-  --season-tint: #a7f3d0;
-}
-
-html[data-season="hanukkah"] {
-  --season-deep: #16255c; /* midnight blue */
-  --season-deeper: #0e1840;
-  --season-accent: #2f55c7; /* tekhelet blue */
-  --season-accent-soft: #c9d6f2; /* silver */
-  --season-gold: #e3b34b;
-  --season-paper: #f5f7fc; /* snow, cool */
-  --season-tint: #c9d6f2;
+  --season-paper: #faf9f6;
 }
 
 @layer base {
@@ -30,7 +19,6 @@ html[data-season="hanukkah"] {
     font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto,
       sans-serif;
     background-color: var(--season-paper);
-    transition: background-color 0.3s ease;
   }
 }
 
@@ -45,19 +33,24 @@ html[data-season="hanukkah"] {
   border-bottom: 2px solid var(--season-gold);
 }
 
+/* The hero carries a ribbon along its bottom edge: cranberry, gold, then blue. */
 .season-hero {
+  position: relative;
+  overflow: hidden;
   background-color: var(--season-deep);
-  /* A ribbon along the bottom edge: cranberry for Christmas, blue for Hanukkah. */
-  box-shadow: inset 0 -6px 0 var(--season-accent), 0 10px 15px -3px rgb(0 0 0 / 0.1);
-  transition: background-color 0.3s ease;
+  box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1);
 }
-
-/* The hero and dark buttons were written with emerald tints; in the blue theme they turn silver. */
-html[data-season="hanukkah"] .season-dark [class*="text-emerald-"] {
-  color: var(--season-tint);
-}
-html[data-season="hanukkah"] .season-dark [class*="accent-emerald-"] {
-  accent-color: var(--season-tint);
+.season-hero::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 6px;
+  background: linear-gradient(
+    90deg,
+    var(--season-accent) 0 46%,
+    var(--season-gold) 46% 54%,
+    var(--season-blue) 54% 100%
+  );
 }
 
 .season-flame {
@@ -74,5 +67,4 @@ html[data-season="hanukkah"] .season-dark [class*="accent-emerald-"] {
 
 @media (prefers-reduced-motion: reduce) {
   .season-flame { animation: none; }
-  body, .season-hero { transition: none; }
 }

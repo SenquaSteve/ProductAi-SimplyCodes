@@ -6,9 +6,9 @@ import "./globals.css";
 const display = Young_Serif({ weight: "400", subsets: ["latin"], variable: "--font-display" });
 
 export const metadata: Metadata = {
-  title: "Buy or Bye. · Good deal? Buy. Bad deal? Bye.",
+  title: "GiftForward · Give smarter. Make every gift count.",
   description:
-    "Holiday gift verifier powered live by MyRegistry MCP, Axioms.ai Truth Graph, SimplyCodes Verified Deals, and Gemini 4 Neon live price search.",
+    "Pick a wish from a real charity gift list, see what the research says about it, and use only promo codes proven to work.",
 };
 
 export default function RootLayout({
@@ -17,7 +17,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" data-season="christmas" className={display.variable} suppressHydrationWarning>
+    <html lang="en" className={display.variable} suppressHydrationWarning>
       <body className="min-h-screen text-stone-900 antialiased selection:bg-emerald-200 selection:text-emerald-950">
         {children}
       </body>
