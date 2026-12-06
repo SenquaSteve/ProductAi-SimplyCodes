@@ -1,0 +1,80 @@
+import { NextResponse } from "next/server";
+import { callMcpTool } from "@/lib/mcp";
+import type { MerchantVerificationData } from "@/lib/types";
+
+export async function POST(req: Request) {
+  try {
+    const body = (await req.json()) as {
+      merchant?: string;
+      forceRefresh?: boolean;
+    };
+    const merchant = (body.merchant || "").trim();
+    if (!merchant || merchant.length < 2) {
+      return NextResponse.json(
+        { error: "merchant is required (exact domain or full brand name)" },
+        { status: 400 }
+      );
+    }
+
+    const { structured, trace } = await callMcpTool(
+      "simplycodes",
+      "get_merchant_verification",
+      { merchant },
+      { useCache: true, forceRefresh: Boolean(body.forceRefresh) }
+    );
+
+    if (structured.refusal) {
+      const data: MerchantVerificationData = {
+        status: "refused",
+        refusal: String(structured.refusal),
+        capsule:
+          typeof structured.message === "string"
+            ? structured.message
+            : `SimplyCodes returned ${String(structured.refusal)} for "${merchant}". Try the exact storefront domain or full brand name.`,
+      };
+      return NextResponse.json({ data, trace });
+    }
+
+    const m = (structured.merchant as Record<string, unknown> | undefined) ?? {};
+    const meta = (structured.meta as Record<string, unknown> | undefined) ?? {};
+
+    const data: MerchantVerificationData = {
+      status: "ok",
+      merchantName: typeof m.name === "string" ? m.name : merchant,
+      merchantSlug: typeof m.slug === "string" ? m.slug : merchant,
+      domain: typeof m.domain === "string" ? m.domain : undefined,
+      verdict: typeof structured.verdict === "string" ? structured.verdict : "UNTESTED",
+      testedCount:
+        typeof structured.tested_count === "number" ? structured.tested_count : null,
+      workingCount:
+        typeof structured.working_count === "number" ? structured.working_count : null,
+      workingRate:
+        typeof structured.working_rate === "number" ? structured.working_rate : null,
+      lastVerifiedAt:
+        typeof structured.last_verified_at === "string"
+          ? structured.last_verified_at
+          : null,
+      freshness:
+        typeof structured.freshness === "string" ? structured.freshness : "unmeasured",
+      capsule: typeof structured.capsule === "string" ? structured.capsule : undefined,
+      caveats: Array.isArray(structured.caveats)
+        ? structured.caveats.map(String)
+        : [],
+      methodologyUrl:
+        typeof meta.methodology_url === "string"
+          ? meta.methodology_url
+          : "https://mcp.simplycodes.com/#envelope",
+    };
+
+    return NextResponse.json({ data, trace });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Unknown error";
+    return NextResponse.json(
+      {
+        data: { status: "error", capsule: message },
+        error: message,
+      },
+      { status: 500 }
+    );
+  }
+}
