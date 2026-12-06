@@ -26,7 +26,7 @@ const KEY = loadKey();
 
 // Optional shared passcode for the routes that spend the Axioms key (rate limits, daily promo cap).
 // Set DEMO_PASSCODE in the host's env; the page asks for it once and sends it as x-demo-pass.
-const PASSCODE = process.env.DEMO_PASSCODE || '';
+const PASSCODE = (process.env.DEMO_PASSCODE || '').trim();
 const KEYED = new Set(['GET /api/truth', 'GET /api/check', 'GET /api/store', 'GET /api/codes', 'POST /api/report']);
 
 const myregistry = new McpClient({ name: 'MyRegistry', url: 'https://mcp.myregistry.com/mcp/v2' });
@@ -49,14 +49,15 @@ function writeCache(key, value) {
 }
 
 // Live call; on failure fall back to the last good answer, clearly marked.
-async function liveOrCached(key, fn, { preferCache = false } = {}) {
+// `ok` says which answers are worth keeping: only those are stored or served ahead of a live call.
+async function liveOrCached(key, fn, { preferCache = false, ok = () => true } = {}) {
   if (preferCache) {
     const hit = readCache(key);
-    if (hit) return { ...hit.value, _source: 'cache', _cachedAt: hit.cachedAt };
+    if (hit && ok(hit.value)) return { ...hit.value, _source: 'cache', _cachedAt: hit.cachedAt };
   }
   try {
     const value = await fn();
-    if (!value.isError) writeCache(key, value);
+    if (!value.isError && ok(value)) writeCache(key, value);
     return { ...value, _source: 'live' };
   } catch (e) {
     const hit = readCache(key);
@@ -66,6 +67,15 @@ async function liveOrCached(key, fn, { preferCache = false } = {}) {
 }
 
 let giftsById = new Map();
+const STATUS_OK = v => !v.isError && v.data?.status === 'ok';
+
+// A missing input is the caller's mistake (400), not an upstream failure (502), and never reaches an MCP tool.
+class BadRequest extends Error {}
+function need(q, name) {
+  const v = (q.get(name) || '').trim();
+  if (!v) throw new BadRequest(`${name} is required`);
+  return v;
+}
 
 const routes = {
   async 'GET /api/status'() {
@@ -83,11 +93,13 @@ const routes = {
 
   async 'GET /api/registry'(q) {
     const registryId = Number(q.get('id') || DEFAULT_REGISTRY);
+    if (!Number.isInteger(registryId) || registryId <= 0) throw new BadRequest('Gift list id must be a number, like 379873.');
     const [registry, list] = await Promise.all([
       liveOrCached(`registry-${registryId}`, () => myregistry.callTool('get_registry', { registryId })),
       liveOrCached(`gifts-${registryId}`, () => myregistry.callTool('list_gifts_registry', { registryId, purchaseStatus: 'available' })),
     ]);
-    const gifts = (list.data?.data?.gifts || []).map(g => ({ ...g, axioms: topicForGift(g.title) }));
+    if (list.isError || !Array.isArray(list.data?.data?.gifts)) throw new Error(`MyRegistry has no gift list ${registryId}.`);
+    const gifts = list.data.data.gifts.map(g => ({ ...g, axioms: topicForGift(g.title) }));
     giftsById = new Map(gifts.map(g => [String(g.giftId), g]));
     return {
       registry: registry.data?.data || registry.data,
@@ -105,30 +117,33 @@ const routes = {
   },
 
   async 'GET /api/truth'(q) {
-    const topic = q.get('topic');
+    const topic = need(q, 'topic');
     const question = q.get('question') || undefined;
-    return liveOrCached(`consult-${topic}-${question || ''}`, () => axioms.callTool('axioms_consult', { topic, ...(question ? { question } : {}) }));
+    // Axioms is rate limited and a shelf's research doesn't change mid-demo: reuse a good answer.
+    return liveOrCached(`consult-${topic}-${question || ''}`, () => axioms.callTool('axioms_consult', { topic, ...(question ? { question } : {}) }),
+      { preferCache: true, ok: STATUS_OK });
   },
 
   async 'GET /api/check'(q) {
     const claim = q.get('claim');
     const checkId = q.get('checkId');
-    const args = checkId ? { check_id: checkId } : { claim };
+    if (!checkId && !(claim || '').trim()) throw new BadRequest('claim or checkId is required');
+    const args = checkId ? { check_id: checkId } : { claim: claim.trim().slice(0, 500) };
     // A fresh claim answers pending with a check_id; the browser polls with checkId.
     return axioms.callTool('axioms_check', args);
   },
 
   async 'GET /api/store'(q) {
-    const merchant = q.get('domain');
+    const merchant = need(q, 'domain');
     // Free: does not count toward the promo cap.
     return liveOrCached(`verification-${merchant}`, () => simplycodes.callTool('get_merchant_verification', { merchant }));
   },
 
   async 'GET /api/codes'(q) {
-    const merchant = q.get('domain');
-    const fresh = q.get('fresh') === '1';
-    // Counts toward the daily promo cap: reuse today's answer unless asked for a fresh one.
-    return liveOrCached(`checkout-${merchant}`, () => simplycodes.callTool('axioms_resolve_checkout', { merchant, limit: 3 }), { preferCache: !fresh });
+    const merchant = need(q, 'domain');
+    // Counts toward the daily promo cap: always reuse a good answer, and never pin a bad one.
+    return liveOrCached(`checkout-${merchant}`, () => simplycodes.callTool('axioms_resolve_checkout', { merchant, limit: 3 }),
+      { preferCache: true, ok: STATUS_OK });
   },
 
   async 'POST /api/report'(q, body) {
@@ -159,7 +174,7 @@ export async function handle(req, res) {
     try {
       sendJson(res, 200, await handler(url.searchParams, body));
     } catch (e) {
-      sendJson(res, 502, { error: e.message });
+      sendJson(res, e instanceof BadRequest ? 400 : 502, { error: e.message });
     }
     return;
   }

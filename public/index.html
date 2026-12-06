@@ -112,23 +112,29 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtDate = s => s ? new Date(s).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'no date on record';
 const pct = n => n == null ? '—' : `${Math.round(n * (n <= 1 ? 100 : 1))}%`;
+const money = n => Number.isFinite(Number(n)) && n !== null && n !== '' ? `$${Number(n).toFixed(2)}` : 'no price';
 const safeUrl = u => /^https:\/\//i.test(u || '') ? u : null;
 
 async function api(path, opts = {}, retried) {
   const headers = { ...(opts.headers || {}), 'x-demo-pass': localStorage.getItem('demoPass') || '' };
   const r = await fetch(path, { ...opts, headers });
-  const j = await r.json();
-  if (r.status === 401 && j.passcode && !retried) {
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && j.passcode) {
+    if (retried) { localStorage.removeItem('demoPass'); throw new Error('Wrong passcode. Click the gift again to retry.'); }
     const p = window.prompt('Demo passcode (protects the live Axioms and SimplyCodes calls):');
-    if (p) { localStorage.setItem('demoPass', p.trim()); return api(path, opts, true); }
+    if (p && p.trim()) { localStorage.setItem('demoPass', p.trim()); return api(path, opts, true); }
+    throw new Error('Passcode needed for the live Axioms and SimplyCodes calls. Click the gift again to enter it.');
   }
-  if (!r.ok) throw new Error(j.error || r.statusText);
+  if (!r.ok) throw new Error(j.error || (r.status === 504 ? 'the server timed out, try again' : `HTTP ${r.status} ${r.statusText || 'server error'}`));
+  if (path !== '/api/log') setTimeout(refreshLog, 150);
   return j;
 }
 
 let gifts = [];
 let filter = 'covered';
 let selected = null;
+const truthMemo = new Map(); // one Axioms call per topic per page load
+const codesMemo = new Map(); // one promo lookup per store per page load
 
 function cachedNote(r) {
   return r && r._source === 'cache' ? `<div class="cached">served from cache, recorded ${esc(new Date(r._cachedAt).toLocaleString())}${r._liveError ? ' (live call failed)' : ''}</div>` : '';
@@ -145,9 +151,14 @@ async function loadRegistry(id) {
     $('#regSub').innerHTML = `${esc([reg.city, reg.state].filter(Boolean).join(', '))} · ${r.gifts.length} gifts still available · MyRegistry gift list <a href="${esc(reg.registryUrl)}" target="_blank" rel="noopener">${esc(reg.registryId)}</a>${r.source === 'cache' ? ' · <span class="cached">cached</span>' : ''}`;
     $('#regId').value = reg.registryId || '';
     gifts = r.gifts;
+    selected = null;
+    $('#detail').innerHTML = '<div class="empty">Pick a gift to check it against Axioms and SimplyCodes.</div>';
+    filter = gifts.some(g => g.axioms) ? 'covered' : 'all';
     renderFilters();
     renderGifts();
   } catch (e) {
+    $('#regTitle').textContent = 'Gift list unavailable'; $('#regSub').textContent = ''; gifts = []; $('#filters').innerHTML = '';
+    selected = null; $('#detail').innerHTML = '<div class="empty">Pick a gift to check it against Axioms and SimplyCodes.</div>';
     $('#gifts').innerHTML = `<div class="empty bad">MyRegistry call failed: ${esc(e.message)}</div>`;
   }
 }
@@ -164,7 +175,7 @@ function renderGifts() {
   $('#gifts').innerHTML = shown.map(g => `
     <div class="gift ${selected?.giftId === g.giftId ? 'sel' : ''}" data-id="${g.giftId}">
       <img src="${esc(g.imageUrl)}" alt="" loading="lazy">
-      <div><div class="t">${esc(g.title)}</div><div class="m">${esc(g.websiteDisplayName)} · $${Number(g.price).toFixed(2)} listed on MyRegistry</div></div>
+      <div><div class="t">${esc(g.title)}</div><div class="m">${esc(g.websiteDisplayName)} · ${money(g.price)} listed on MyRegistry</div></div>
       <span class="badge ${g.axioms ? 'cov' : ''}">${esc(g.axioms ? g.axioms.topic : 'not covered')}</span>
     </div>`).join('') || '<div class="empty">No gifts match.</div>';
   $('#gifts').querySelectorAll('.gift').forEach(el => el.onclick = () => selectGift(gifts.find(g => String(g.giftId) === el.dataset.id)));
@@ -181,7 +192,7 @@ async function selectGift(g) {
         <img src="${esc(g.imageUrl)}" alt="">
         <div>
           <div class="title">${esc(g.title)}</div>
-          <div class="note">$${Number(g.price).toFixed(2)} as listed on MyRegistry (not a live price) · wants ${esc(g.desired)}, has ${esc(g.received)}</div>
+          <div class="note">${money(g.price)} as listed on MyRegistry (not a live price) · wants ${esc(g.desired)}, has ${esc(g.received)}</div>
           <div class="note" id="domainLine"><span class="spin"></span> Finding the exact store…</div>
         </div>
       </div>
@@ -190,6 +201,7 @@ async function selectGift(g) {
     <div class="step" id="store"></div>`;
   renderTruth(g);
   const d = await api(`/api/domain?giftId=${g.giftId}&registryId=${encodeURIComponent($('#regId')?.value?.trim() || '')}`).catch(e => ({ error: e.message }));
+  if (selected !== g) return; // a newer gift was picked while this one was loading
   if (!d.domain) {
     $('#domainLine').innerHTML = `<span class="warn">Couldn't confirm this gift's store, so no store check or codes. We don't guess domains.</span>`;
     $('#store').innerHTML = '';
@@ -203,27 +215,39 @@ async function selectGift(g) {
 async function renderTruth(g) {
   const el = $('#truth');
   if (!g.axioms) {
-    el.innerHTML = `<h3>2 · Is it the right gift? <span class="src">Axioms</span></h3><div class="note">This gift's category isn't one Axioms covers (skincare, footwear, phones, electronics, mattresses), so we make no claims about it.</div>`;
+    el.innerHTML = `<h3>2 · Is it the right gift? <span class="src">Axioms</span></h3><div class="note">Axioms has no research shelf we could confirm for this kind of gift, so we make no claims about it. No research, no opinion.</div>`;
     return;
   }
   el.innerHTML = `<h3>2 · Is it the right gift? <span class="src">Axioms · axioms_consult</span></h3><div class="note"><span class="spin"></span> Loading the ${esc(g.axioms.topic)} truth pack…</div>`;
   try {
-    const r = await api(`/api/truth?topic=${encodeURIComponent(g.axioms.topic)}&question=${encodeURIComponent(g.axioms.question)}`);
+    const k = g.axioms.topic + '|' + g.axioms.question;
+    const r = truthMemo.get(k) || await api(`/api/truth?topic=${encodeURIComponent(g.axioms.topic)}&question=${encodeURIComponent(g.axioms.question)}`);
+    if (!r.isError && r.data?.status === 'ok') truthMemo.set(k, r);
     const d = r.data || {};
     if (r.isError || d.status !== 'ok') {
       el.innerHTML = `<h3>2 · Is it the right gift? <span class="src">Axioms · axioms_consult</span></h3>
         <div class="note warn">Axioms answered <b>${esc(d.status || 'error')}</b>${d.reason ? `: ${esc(d.reason)}` : ''}. No truth claims shown.</div>${cachedNote(r)}`;
       return;
     }
-    const p = d.pack;
-    const laws = (p.laws || []).slice(0, 3).map(l => `<div class="law ${l.tier}">${esc(l.text)}<div class="meta">${esc(l.tier)} · ${esc(l.id)} · ${esc(l.layer)}</div></div>`).join('');
+    const p = d.pack || {};
+    // Only show research from the shelf we confirmed for this kind of gift; never a near-miss shelf.
+    if (g.axioms.shelf && p.category !== g.axioms.shelf) {
+      el.innerHTML = `<h3>2 · Is it the right gift? <span class="src">Axioms · axioms_consult</span></h3>
+        <div class="note warn">Axioms answered with its <b>${esc(p.category || 'unknown')}</b> research, which isn't about this gift, so we show no claims.</div>${cachedNote(r)}`;
+      return;
+    }
+    const near = g.axioms.shelf && g.axioms.shelf !== g.axioms.topic.replace(/ /g, '-')
+      ? ` Axioms files ${esc(g.axioms.topic)} under its <b>${esc(p.category)}</b> research.` : '';
+    const laws = (p.laws || []).slice(0, 3).map(l => `<div class="law ${esc(l.tier)}">${esc(l.text)}<div class="meta">${esc(l.tier)} · ${esc(l.id)} · ${esc(l.layer)}</div></div>`).join('');
     const gates = (p.gates || []).slice(0, 1).map(x => `<div class="gate">🚫 ${esc(x.text)}</div>`).join('');
     el.innerHTML = `<h3>2 · Is it the right gift? <span class="src">Axioms · axioms_consult · ${r.ms ?? ''}ms</span></h3>
-      <div class="note">What research agrees on for <b>${esc(p.category)}</b>, for "${esc(g.axioms.question)}". <b>forged</b> = 3+ research sources converged, <b>probable</b> = 2 agreed.</div>
+      <div class="note">What research agrees on for <b>${esc(p.category)}</b>, for "${esc(g.axioms.question)}". <b>forged</b> = 3+ research sources converged, <b>probable</b> = 2 agreed.${near}</div>
       ${laws}${gates}${cachedNote(r)}
       <div class="claim"><input id="claimIn" value="${esc(g.axioms.claim)}"><button class="act ghost" id="claimBtn">Check claim</button></div>
       <div id="grade"></div>`;
+    if (!el.isConnected) return;
     $('#claimBtn').onclick = () => checkClaim($('#claimIn').value);
+    $('#claimIn').onkeydown = e => { if (e.key === 'Enter') $('#claimBtn').click(); };
   } catch (e) {
     el.innerHTML = `<h3>2 · Is it the right gift? <span class="src">Axioms</span></h3><div class="note bad">Axioms call failed: ${esc(e.message)}</div>`;
   }
@@ -234,14 +258,16 @@ const STATE = {
   checked_not_settled: ['warn', '⚖️ Checked, not settled'], not_covered: ['warn', '➖ Not covered by Axioms'],
 };
 
-async function checkClaim(claim, checkId, tries = 0) {
+async function checkClaim(claim, checkId, tries = 0, gift = selected) {
   const el = $('#grade');
+  if (!el || gift !== selected) return; // the user moved to another gift mid-check
   el.innerHTML = `<div class="grade"><span class="spin"></span> Axioms is grading the claim…</div>`;
   try {
     const r = await api(checkId ? `/api/check?checkId=${encodeURIComponent(checkId)}` : `/api/check?claim=${encodeURIComponent(claim)}`);
     const d = r.data || {};
+    if (gift !== selected) return;
     if (d.status === 'pending' && tries < 15) {
-      setTimeout(() => checkClaim(claim, d.check_id, tries + 1), Math.min(d.retry_after_ms || 2000, 4000));
+      setTimeout(() => checkClaim(claim, d.check_id, tries + 1, gift), Math.min(d.retry_after_ms || 2000, 4000));
       return;
     }
     if (d.status !== 'graded') {
@@ -250,7 +276,7 @@ async function checkClaim(claim, checkId, tries = 0) {
     }
     el.innerHTML = (d.claims || []).map(c => {
       const [cls, label] = STATE[c.state] || ['', c.state];
-      return `<div class="grade"><b class="${cls}">${label}</b> · "${esc(c.text)}"
+      return `<div class="grade"><b class="${cls}">${esc(label)}</b> · "${esc(c.text)}"
         ${c.plain_truth ? `<div style="margin-top:6px">${esc(c.plain_truth)}</div>` : ''}
         <div class="note" style="margin-top:4px">${c.tier ? `tier ${esc(c.tier)} · ` : ''}${c.what_would_change ? `would change if: ${esc(c.what_would_change)} · ` : ''}graded ${esc(fmtDate(c.graded_at))} · ${esc(d.source)}</div></div>`;
     }).join('');
@@ -296,18 +322,25 @@ function offerLabel(o) {
 }
 
 async function renderCodes(domain) {
-  $('#codesBtn').disabled = true;
+  const btn = $('#codesBtn');
+  btn.disabled = true;
   const el = $('#codes');
   el.innerHTML = `<div class="note" style="margin-top:8px"><span class="spin"></span> axioms_resolve_checkout…</div>`;
   try {
-    const r = await api(`/api/codes?domain=${encodeURIComponent(domain)}`);
+    const r = codesMemo.get(domain) || await api(`/api/codes?domain=${encodeURIComponent(domain)}`);
     const d = r.data || {};
     if (r.isError || d.status !== 'ok') {
       el.innerHTML = `<div class="note warn" style="margin-top:8px">SimplyCodes answered <b>${esc(d.status || 'error')}</b>${d.reason ? `: ${esc(d.reason)}` : ''}. No codes shown.</div>`;
+      btn.disabled = false;
       return;
     }
+    codesMemo.set(domain, r);
     const sc = d.simplycodes || {};
-    const offers = sc.offers || [];
+    const allOffers = sc.offers || [];
+    // "Pay less only where it's proven": drop codes that failed every checkout test.
+    const tests = o => o.checkout_tests ?? o.attempts ?? 0;
+    const offers = allOffers.filter(o => !(o.success_rate === 0 && tests(o) > 0));
+    const hidden = allOffers.length - offers.length;
     const checkout = safeUrl(d.checkout_link);
     el.innerHTML = `<div style="margin-top:10px">
       ${offers.map(o => `<div class="offer">
@@ -315,29 +348,36 @@ async function renderCodes(domain) {
           <div><div class="o-t">${esc(offerLabel(o))}${o.storewide ? ' · storewide' : ''}${o.minimum_spend_cents ? ` · min spend $${(o.minimum_spend_cents / 100).toFixed(0)}` : ''}</div>
             <div class="o-m">${esc(o.title || '')} · ${pct(o.success_rate)} success over ${esc(o.checkout_tests ?? o.attempts ?? '?')} checkout tests · last verified ${esc(fmtDate(o.last_verified_at))}${o.ends_on ? ` · ends ${esc(fmtDate(o.ends_on))}` : ''}</div></div>
           ${safeUrl(o.reveal_url) ? `<a class="btn" href="${esc(o.reveal_url)}" target="_blank" rel="noopener">Reveal code</a>` : '<span class="note">no link</span>'}
-        </div>`).join('') || '<div class="note">SimplyCodes returned no code offers.</div>'}
+        </div>`).join('') || '<div class="note">SimplyCodes returned no code with a passing checkout test.</div>'}
+      ${hidden ? `<div class="note" style="margin-top:6px">${hidden} more code${hidden > 1 ? 's' : ''} hidden: 0% success in SimplyCodes' checkout tests.</div>` : ''}
       <div class="note" style="margin-top:8px">Ranked by SimplyCodes' real checkout tests, in their order. Codes reveal on SimplyCodes. We don't estimate savings: there's no live price for this item.</div>
       ${checkout ? `<div style="margin-top:10px"><a class="btn solid" href="${esc(checkout)}" target="_blank" rel="noopener">Go to checkout →</a> <span class="note">via SimplyCodes (${esc(d.checkout_link_kind || 'link')})</span></div>` : ''}
       ${cachedNote(r)}
     </div>`;
   } catch (e) {
     el.innerHTML = `<div class="note bad">SimplyCodes call failed: ${esc(e.message)}</div>`;
+    btn.disabled = false;
   }
 }
 
 // ---------- live log ----------
+const seenLog = new Map();
 async function refreshLog() {
+  if (document.hidden) return;
   try {
-    const rows = await api('/api/log');
-    $('#logRows').innerHTML = rows.slice().reverse().map(r => `<div class="row">
+    // Each serverless instance keeps its own log, so merge what every poll returns.
+    for (const r of await api('/api/log')) seenLog.set(`${r.at}|${r.server}|${r.tool}|${r.status}|${JSON.stringify(r.args)}`, r);
+    const rows = [...seenLog.values()].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 60);
+    $('#logRows').innerHTML = rows.map(r => `<div class="row">
       <span>${esc(new Date(r.at).toLocaleTimeString())}</span>
       <span class="srv-${esc(r.server)}">${esc(r.server)}</span>.<b>${esc(r.tool)}</b>(${esc(JSON.stringify(r.args))})
       → <span class="${r.status === 'ok' ? 'st-ok' : 'st-err'}">${esc(r.status)}</span> ${esc(r.ms)}ms</div>`).join('');
   } catch { /* server restarting */ }
 }
-setInterval(refreshLog, 1200);
+setInterval(refreshLog, 2500);
 
 $('#loadBtn').onclick = () => loadRegistry($('#regId').value.trim());
+$('#regId').onkeydown = e => { if (e.key === 'Enter') $('#loadBtn').click(); };
 api('/api/status').then(s => {
   $('#keyStatus').innerHTML = s.keyLoaded ? '<span class="ok">● Axioms key loaded</span>' : '<span class="bad">● AXIOMS_API_KEY not set</span>';
 });
