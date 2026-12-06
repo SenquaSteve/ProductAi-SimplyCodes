@@ -87,7 +87,7 @@ export async function resolveGiftDomain(gift: {
   }
 
   const out = { domain, via };
-  if (cacheKey) domainCache.set(cacheKey, out);
+  if (cacheKey && domain) domainCache.set(cacheKey, out); // retry a failed lookup next time
   return out;
 }
 

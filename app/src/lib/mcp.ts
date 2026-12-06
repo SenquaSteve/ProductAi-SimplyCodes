@@ -138,19 +138,34 @@ async function rawRpc(
   return parseSseOrJson(raw, ctype, reqId);
 }
 
+// One handshake per server, shared by every call that arrives while it is in flight.
+// (A page load fires ~10 store checks at once; each used to run its own initialize.)
+const initInFlight: Partial<Record<ServerKey, Promise<void>>> = {};
+const initialized: Partial<Record<ServerKey, boolean>> = {};
+
 async function ensureSession(server: ServerKey): Promise<void> {
-  if (sessionIds[server]) return;
-  await rawRpc(server, "initialize", {
-    protocolVersion: "2025-03-26",
-    capabilities: {},
-    clientInfo: { name: "giftproof_kids_registry", version: "0.1.0" },
+  if (sessionIds[server] || initialized[server]) return;
+  initInFlight[server] ??= (async () => {
+    await rawRpc(server, "initialize", {
+      protocolVersion: "2025-03-26",
+      capabilities: {},
+      clientInfo: { name: "giftproof_kids_registry", version: "0.1.0" },
+    });
+    try {
+      await rawRpc(server, "notifications/initialized", undefined, true);
+    } catch {
+      // Some MCP servers return 202/204 with empty body; ignore notification errors
+    }
+    initialized[server] = true;
+  })().finally(() => {
+    delete initInFlight[server];
   });
-  try {
-    await rawRpc(server, "notifications/initialized", undefined, true);
-  } catch {
-    // Some MCP servers return 202/204 with empty body; ignore notification errors
-  }
+  return initInFlight[server];
 }
+
+// Identical cached calls that overlap share one request, so a double click or a
+// reopened panel cannot spend two promo lookups.
+const callsInFlight = new Map<string, Promise<McpToolCallOutput>>();
 
 export interface McpToolCallOutput {
   structured: Record<string, unknown>;
@@ -165,6 +180,21 @@ const PROMO_CAP_TOOLS = new Set([
 ]);
 
 export async function callMcpTool(
+  server: ServerKey,
+  tool: string,
+  args: Record<string, unknown>,
+  options: { useCache?: boolean; forceRefresh?: boolean; retried?: boolean } = {}
+): Promise<McpToolCallOutput> {
+  if (!options.useCache || options.retried) return callMcpToolOnce(server, tool, args, options);
+  const key = `${server}:${tool}:${JSON.stringify(args)}`;
+  const pending = callsInFlight.get(key);
+  if (pending) return pending;
+  const run = callMcpToolOnce(server, tool, args, options).finally(() => callsInFlight.delete(key));
+  callsInFlight.set(key, run);
+  return run;
+}
+
+async function callMcpToolOnce(
   server: ServerKey,
   tool: string,
   args: Record<string, unknown>,
@@ -209,14 +239,22 @@ export async function callMcpTool(
     rpcRes = await rawRpc(server, "tools/call", { name: tool, arguments: args });
   } catch (err) {
     const typedErr = err as Error & { retryAfter?: number };
-    if (typedErr.retryAfter && !options.retried) {
+    if (typedErr.retryAfter) {
+      if (options.retried) throw err; // second rate limit: surface it, no third call
       await new Promise((r) => setTimeout(r, typedErr.retryAfter! * 1000));
       return callMcpTool(server, tool, args, { ...options, retried: true });
     }
     // Retry once with a fresh session if the server expired our session id
     sessionIds[server] = null;
+    initialized[server] = false;
     await ensureSession(server);
     rpcRes = await rawRpc(server, "tools/call", { name: tool, arguments: args });
+  }
+
+  // A JSON-RPC error arrives with HTTP 200; without this it rendered as an empty success.
+  if (rpcRes.error) {
+    const e = rpcRes.error as { message?: string };
+    throw new Error(`MCP ${server} ${tool}: ${e.message || "rpc error"}`);
   }
 
   const latencyMs = Date.now() - started;
