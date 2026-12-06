@@ -50,6 +50,14 @@ export async function POST(req: Request) {
       merchantSlug: typeof m.slug === "string" ? m.slug : merchant,
       verifiedAt:
         typeof meta.verified_at === "string" ? meta.verified_at : undefined,
+      ttlSeconds:
+        typeof meta.ttl_seconds === "number" ? meta.ttl_seconds : null,
+      expectedDecayRate:
+        typeof meta.expected_decay_rate === "number"
+          ? meta.expected_decay_rate
+          : null,
+      freshness:
+        typeof meta.freshness === "string" ? meta.freshness : undefined,
       refusal:
         typeof structured.refusal === "string"
           ? structured.refusal

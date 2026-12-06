@@ -56,6 +56,12 @@ export async function POST(req: Request) {
           : null,
       freshness:
         typeof structured.freshness === "string" ? structured.freshness : "unmeasured",
+      ttlSeconds:
+        typeof meta.ttl_seconds === "number" ? meta.ttl_seconds : null,
+      expectedDecayRate:
+        typeof meta.expected_decay_rate === "number"
+          ? meta.expected_decay_rate
+          : null,
       capsule: typeof structured.capsule === "string" ? structured.capsule : undefined,
       caveats: Array.isArray(structured.caveats)
         ? structured.caveats.map(String)

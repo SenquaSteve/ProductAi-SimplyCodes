@@ -1,7 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Activity, Gift, Loader2, Plus, Search } from "lucide-react";
+import {
+  Activity,
+  Bell,
+  BellRing,
+  CalendarPlus,
+  Clock,
+  Gift,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Search,
+  TrendingUp,
+  X,
+} from "lucide-react";
 import { McpTraceDrawer } from "@/components/McpTraceDrawer";
 import { RegistryCard } from "@/components/RegistryCard";
 import SeasonBar from "@/components/SeasonBar";
@@ -9,8 +22,14 @@ import {
   INITIAL_REGISTRY_ITEMS,
   QUICK_ADD_PRESETS,
 } from "@/lib/registry-seed";
+import {
+  computeReminderSchedule,
+  downloadWatchlistReminderIcs,
+  evaluateGiftValue,
+} from "@/lib/value-signal";
 import type {
   ClaimsState,
+  CheckoutResolveData,
   McpTraceEntry,
   MerchantVerificationData,
   SimplyCodesOffer,
@@ -251,6 +270,50 @@ export default function HomePage() {
   const [plan, setPlan] = useState<BudgetPlan | null>(null);
   const storeCodesRef = useRef<Record<string, StoreCode>>({});
 
+  // Watchlist & Buy Now / Watch Later value filter
+  const [watchedIds, setWatchedIds] = useState<string[]>([]);
+  const [checkoutsByMerchant, setCheckoutsByMerchant] = useState<
+    Record<string, CheckoutResolveData>
+  >({});
+  const [valueFilter, setValueFilter] = useState<
+    "all" | "buy_now" | "watch_later" | "watching"
+  >("all");
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("buyorbye-watchlist");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          setWatchedIds(parsed.filter((v): v is string => typeof v === "string"));
+        }
+      }
+    } catch {
+      // ignore invalid localStorage data
+    }
+  }, []);
+
+  const handleToggleWatch = useCallback((id: string) => {
+    setWatchedIds((prev) => {
+      const next = prev.includes(id)
+        ? prev.filter((itemId) => itemId !== id)
+        : [id, ...prev];
+      try {
+        window.localStorage.setItem("buyorbye-watchlist", JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  }, []);
+
+  const handleCheckoutLoaded = useCallback(
+    (merchant: string, data: CheckoutResolveData) => {
+      setCheckoutsByMerchant((prev) => ({ ...prev, [merchant]: data }));
+    },
+    []
+  );
+
 
   // Live custom wish intake bar
   const [wishInput, setWishInput] = useState("");
@@ -468,6 +531,52 @@ export default function HomePage() {
       setPlanning(false);
     }
   }
+
+  const valueSummary = useMemo(() => {
+    const watchedSet = new Set(watchedIds);
+    let buyNowCount = 0;
+    let watchLaterCount = 0;
+    const watchedItems: RegistryItem[] = [];
+
+    for (const item of activeItems) {
+      const signal = evaluateGiftValue(
+        verifications[item.merchant],
+        checkoutsByMerchant[item.merchant]
+      );
+      if (signal.status === "buy_now") buyNowCount += 1;
+      else if (signal.status === "watch_later") watchLaterCount += 1;
+      if (watchedSet.has(item.id)) watchedItems.push(item);
+    }
+
+    const measuredTtls = watchedItems
+      .map((i) => verifications[i.merchant]?.ttlSeconds)
+      .filter((v): v is number => typeof v === "number" && v > 0);
+    const minTtl = measuredTtls.length > 0 ? Math.min(...measuredTtls) : null;
+    const { reasonLabel: reminderTimingLabel } = computeReminderSchedule(minTtl);
+
+    return {
+      buyNowCount,
+      watchLaterCount,
+      watchingCount: watchedItems.length,
+      watchedItems,
+      reminderTimingLabel,
+    };
+  }, [activeItems, watchedIds, verifications, checkoutsByMerchant]);
+
+  const filteredItems = useMemo(() => {
+    if (valueFilter === "all") return null;
+    if (valueFilter === "watching") {
+      const watchedSet = new Set(watchedIds);
+      return activeItems.filter((i) => watchedSet.has(i.id));
+    }
+    return activeItems.filter((i) => {
+      const signal = evaluateGiftValue(
+        verifications[i.merchant],
+        checkoutsByMerchant[i.merchant]
+      );
+      return signal.status === valueFilter;
+    });
+  }, [activeItems, valueFilter, watchedIds, verifications, checkoutsByMerchant]);
 
   function handleToggleClaim(id: string) {
     if (sourceMode === "curated") {
@@ -852,6 +961,140 @@ export default function HomePage() {
             </div>
           </div>
 
+          {/* Good Value Summary & Filter Pills */}
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setValueFilter("all")}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                valueFilter === "all"
+                  ? "bg-stone-900 text-white shadow-xs"
+                  : "border border-stone-200 bg-white text-stone-700 hover:bg-stone-50"
+              }`}
+            >
+              All ({activeItems.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setValueFilter("buy_now")}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                valueFilter === "buy_now"
+                  ? "bg-emerald-700 text-white shadow-xs"
+                  : "border border-emerald-200 bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
+              }`}
+            >
+              <TrendingUp className="h-3.5 w-3.5" />
+              Buy Now ({valueSummary.buyNowCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setValueFilter("watch_later")}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                valueFilter === "watch_later"
+                  ? "bg-amber-600 text-white shadow-xs"
+                  : "border border-amber-200 bg-amber-50 text-amber-900 hover:bg-amber-100"
+              }`}
+            >
+              <Clock className="h-3.5 w-3.5" />
+              Watch Later ({valueSummary.watchLaterCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setValueFilter("watching")}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                valueFilter === "watching"
+                  ? "bg-indigo-700 text-white shadow-xs"
+                  : "border border-indigo-200 bg-indigo-50 text-indigo-900 hover:bg-indigo-100"
+              }`}
+            >
+              {valueSummary.watchingCount > 0 ? (
+                <BellRing className="h-3.5 w-3.5" />
+              ) : (
+                <Bell className="h-3.5 w-3.5" />
+              )}
+              Watching ({valueSummary.watchingCount})
+            </button>
+          </div>
+
+          {/* Compact Watchlist Tray */}
+          {valueSummary.watchedItems.length > 0 && (
+            <div className="mb-4 rounded-2xl border border-amber-200 bg-amber-50/70 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-bold text-amber-950">
+                  <BellRing className="h-4 w-4 text-amber-700" />
+                  Watchlist ({valueSummary.watchedItems.length})
+                  <span className="font-normal text-amber-900/80">
+                    · Best re-check: {valueSummary.reminderTimingLabel}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const unique = Array.from(
+                        new Set(
+                          valueSummary.watchedItems.map((i) => i.merchant)
+                        )
+                      );
+                      unique.forEach((m) => void verifyMerchant(m, true));
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs font-semibold text-amber-950 hover:bg-amber-100"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    Re-check Watched
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadWatchlistReminderIcs(
+                        valueSummary.watchedItems,
+                        verifications
+                      )
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg bg-amber-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-amber-800"
+                  >
+                    <CalendarPlus className="h-3 w-3" />
+                    Add Reminder (.ics)
+                  </button>
+                </div>
+              </div>
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                {valueSummary.watchedItems.map((item) => {
+                  const sig = evaluateGiftValue(
+                    verifications[item.merchant],
+                    checkoutsByMerchant[item.merchant]
+                  );
+                  return (
+                    <span
+                      key={item.id}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-white px-2.5 py-1 text-[11px] text-stone-800"
+                    >
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          sig.status === "buy_now"
+                            ? "bg-emerald-500"
+                            : "bg-amber-400"
+                        }`}
+                      />
+                      <span className="max-w-[180px] truncate font-semibold">
+                        {item.title}
+                      </span>
+                      <span className="text-stone-400">({item.merchant})</span>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleWatch(item.id)}
+                        className="text-stone-400 hover:text-stone-700"
+                        aria-label={`Remove ${item.title} from watchlist`}
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {sourceMode === "myregistry" && loadingRegistry ? (
             <div className="flex items-center justify-center gap-2.5 rounded-2xl border border-stone-200 bg-white py-16 text-sm text-stone-600">
               <Loader2 className="h-5 w-5 animate-spin text-emerald-700" />
@@ -868,6 +1111,38 @@ export default function HomePage() {
                 Retry
               </button>
             </div>
+          ) : filteredItems !== null ? (
+            filteredItems.length === 0 ? (
+              <div className="rounded-2xl border border-stone-200 bg-white p-8 text-center text-sm text-stone-600">
+                {valueFilter === "watching"
+                  ? "No watched gifts yet. Click Watch on any gift card to save it here and set a deal re-check reminder."
+                  : "No gifts match this deal filter right now."}
+                <button
+                  type="button"
+                  onClick={() => setValueFilter("all")}
+                  className="ml-3 rounded-lg bg-stone-900 px-3 py-1 text-xs font-semibold text-white hover:bg-stone-800"
+                >
+                  Show all gifts
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start">
+                {filteredItems.map((item) => (
+                  <RegistryCard
+                    key={item.id}
+                    item={item}
+                    verification={verifications[item.merchant]}
+                    verifyingMerchant={Boolean(scanningMerchants[item.merchant])}
+                    isWatched={watchedIds.includes(item.id)}
+                    onToggleWatch={handleToggleWatch}
+                    onCheckoutLoaded={handleCheckoutLoaded}
+                    onToggleClaim={handleToggleClaim}
+                    onTrace={pushTrace}
+                    claiming={claimingFor(item)}
+                  />
+                ))}
+              </div>
+            )
           ) : (
             <>
               {noneProven && sourceMode === "myregistry" && activeItems.length > 0 && (
@@ -884,6 +1159,9 @@ export default function HomePage() {
                     item={item}
                     verification={verifications[item.merchant]}
                     verifyingMerchant={Boolean(scanningMerchants[item.merchant])}
+                    isWatched={watchedIds.includes(item.id)}
+                    onToggleWatch={handleToggleWatch}
+                    onCheckoutLoaded={handleCheckoutLoaded}
                     onToggleClaim={handleToggleClaim}
                     onTrace={pushTrace}
                     claiming={claimingFor(item)}
@@ -914,9 +1192,12 @@ export default function HomePage() {
                           item={item}
                           verification={verifications[item.merchant]}
                           verifyingMerchant={Boolean(scanningMerchants[item.merchant])}
+                          isWatched={watchedIds.includes(item.id)}
+                          onToggleWatch={handleToggleWatch}
+                          onCheckoutLoaded={handleCheckoutLoaded}
                           onToggleClaim={handleToggleClaim}
                           onTrace={pushTrace}
-                    claiming={claimingFor(item)}
+                          claiming={claimingFor(item)}
                         />
                       ))}
                     </div>
