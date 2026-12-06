@@ -139,9 +139,28 @@ export interface MyRegistrySearchResult {
   registryUrl?: string;
 }
 
+/** A claim as any visitor may see it. */
+export interface GiftClaim {
+  by: string;
+  mine: boolean;
+  claimedAt: string;
+  expiresAt: string;
+}
+
+export interface ClaimsState {
+  configured: boolean;
+  viewer: { displayName: string } | null;
+  claims: Record<string, GiftClaim>;
+  maxPerPerson: number;
+}
+
 export interface RegistryItem {
   id: string;
   source?: "myregistry" | "curated";
+  /** MyRegistry's own id for the gift; claims are keyed by it. */
+  giftId?: string;
+  /** MyRegistry's purchase page for the gift, which is how the charity learns it was bought. */
+  purchaseUrl?: string;
   childName: string;
   ageGroup: string;
   wishNote: string;
