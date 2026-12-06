@@ -24,6 +24,8 @@ import {
   downloadWatchlistReminderIcs,
   evaluateGiftValue,
   formatFutureEndsOn,
+  isOfferReliable,
+  isOfferStaleOrFailing,
 } from "@/lib/value-signal";
 import type {
   AxiomsCheckData,
@@ -310,12 +312,16 @@ export function RegistryCard({
   const isConfidentNo = verdict === "CONFIDENT_NO";
   const valueSignal = evaluateGiftValue(verification, checkout);
 
-  // "Pay less only where it's proven": drop codes that failed every recorded checkout test.
+  // "Pay less only where it's proven": drop failed, red, unproven, or >30-day stale codes.
   const allOffers = checkout?.offers ?? [];
   const shownOffers = allOffers
-    .filter((o) => !(o.success_rate === 0 && (o.checkout_tests ?? o.attempts ?? 0) > 0))
-    // Most reliable code first, so the first one a donor sees is the best bet.
-    .sort((a, b) => (b.success_rate ?? -1) - (a.success_rate ?? -1));
+    .filter((o) => o.verified === true && !isOfferStaleOrFailing(o))
+    // Most reliable & storewide code first, so the first one a donor sees is the best bet.
+    .sort((a, b) => {
+      const storeDiff = Number(Boolean(b.storewide)) - Number(Boolean(a.storewide));
+      if (storeDiff !== 0) return storeDiff;
+      return (b.success_rate ?? -1) - (a.success_rate ?? -1);
+    });
   const hiddenOffers = allOffers.length - shownOffers.length;
 
   return (
@@ -783,8 +789,8 @@ export function RegistryCard({
 
               {hiddenOffers > 0 && (
                 <div className="text-[11px] text-stone-500">
-                  {hiddenOffers} more code{hiddenOffers > 1 ? "s" : ""} left out because{" "}
-                  {hiddenOffers > 1 ? "they" : "it"} failed every checkout test.
+                  {hiddenOffers} more code{hiddenOffers > 1 ? "s" : ""} hidden because{" "}
+                  {hiddenOffers > 1 ? "they are" : "it is"} stale (&gt;30d), unproven, or failed checkout tests.
                 </div>
               )}
 
@@ -794,6 +800,13 @@ export function RegistryCard({
                     const ratePct =
                       typeof offer.success_rate === "number"
                         ? Math.round(offer.success_rate * 100)
+                        : null;
+                    const reliable = isOfferReliable(offer);
+                    const lowSample =
+                      typeof offer.attempts === "number" && offer.attempts < 3;
+                    const roundedDays =
+                      typeof offer.days_since_last_success === "number"
+                        ? Math.round(offer.days_since_last_success)
                         : null;
                     const reportState = reportedCodes[offer.code_ref];
                     return (
@@ -806,12 +819,10 @@ export function RegistryCard({
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span
                                 className={`inline-block h-2 w-2 rounded-full ${
-                                  offer.verified
-                                    ? "bg-emerald-500"
-                                    : "bg-amber-400"
+                                  reliable ? "bg-emerald-500" : "bg-amber-400"
                                 }`}
                               />
-                              {offerIndex === 0 && shownOffers.length > 1 && (
+                              {offerIndex === 0 && shownOffers.length > 1 && reliable && (
                                 <span className="rounded bg-[var(--season-deep)] px-1.5 py-0.5 text-[10px] font-semibold text-white">
                                   Best bet
                                 </span>
@@ -823,24 +834,33 @@ export function RegistryCard({
                             <div className="flex flex-wrap items-center gap-2 text-[11px] text-stone-500">
                               <span
                                 className={`rounded px-1.5 py-0.5 font-semibold ${
-                                  offer.verified
+                                  reliable
                                     ? "bg-emerald-50 text-emerald-700"
                                     : "bg-amber-50 text-amber-800"
                                 }`}
                               >
-                                {offer.verified
+                                {lowSample
+                                  ? `Low sample (${offer.attempts} ${offer.attempts === 1 ? "test" : "tests"})`
+                                  : reliable
                                   ? `Worked in ${ratePct ?? "?"}% of tests`
-                                  : "Not proven yet"}
+                                  : `Hit-or-miss · ${ratePct ?? "?"}% worked`}
                               </span>
-                              {typeof offer.attempts === "number" && (
+                              <span
+                                className={`rounded px-1.5 py-0.5 font-medium ${
+                                  offer.storewide
+                                    ? "bg-stone-100 text-stone-700"
+                                    : "bg-amber-50/80 text-amber-900"
+                                }`}
+                              >
+                                {offer.storewide ? "Storewide" : "Select items only"}
+                              </span>
+                              {typeof offer.attempts === "number" && !lowSample && (
                                 <span>{offer.attempts} checkout tests</span>
                               )}
-                              {typeof offer.days_since_last_success === "number" && (
+                              {roundedDays !== null && (
                                 <span>
                                   Worked{" "}
-                                  {offer.days_since_last_success === 0
-                                    ? "today"
-                                    : `${offer.days_since_last_success}d ago`}
+                                  {roundedDays === 0 ? "today" : `${roundedDays}d ago`}
                                 </span>
                               )}
                               {offer.last_verified_at && (

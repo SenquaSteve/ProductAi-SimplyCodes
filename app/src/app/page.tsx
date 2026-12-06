@@ -26,6 +26,7 @@ import {
   computeReminderSchedule,
   downloadWatchlistReminderIcs,
   evaluateGiftValue,
+  isStaleTimestamp,
 } from "@/lib/value-signal";
 import type {
   ClaimsState,
@@ -440,7 +441,11 @@ export default function HomePage() {
     }
     const hasProvenCodes = (merchant: string) => {
       const v = verifications[merchant];
-      return v?.verdict === "VERIFIED_OK" && (v.workingCount ?? 1) > 0;
+      return (
+        v?.verdict === "VERIFIED_OK" &&
+        (v.workingCount ?? 0) > 0 &&
+        !isStaleTimestamp(v.lastVerifiedAt)
+      );
     };
     const proven = activeItems.filter((i) => hasProvenCodes(i.merchant));
     const others = activeItems.filter((i) => !hasProvenCodes(i.merchant));

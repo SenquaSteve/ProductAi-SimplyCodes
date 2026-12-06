@@ -7,6 +7,51 @@ import type {
 
 export type ValueVerdict = "buy_now" | "watch_later" | "scanning";
 
+export const MAX_FRESH_DAYS = 30;
+
+export function isStaleTimestamp(
+  iso?: string | null,
+  maxDays = MAX_FRESH_DAYS
+): boolean {
+  if (!iso) return false;
+  const ms = new Date(iso).getTime();
+  if (Number.isNaN(ms)) return false;
+  return Date.now() - ms > maxDays * 24 * 60 * 60 * 1000;
+}
+
+/**
+ * Drops codes that failed their latest test (status === "red"), failed all tests,
+ * or haven't had a recorded checkout success in over 30 days (retired zombie codes).
+ */
+export function isOfferStaleOrFailing(offer: SimplyCodesOffer): boolean {
+  if (offer.status === "red") return true;
+  if (offer.success_rate === 0 && (offer.checkout_tests ?? offer.attempts ?? 0) > 0) {
+    return true;
+  }
+  if (
+    typeof offer.days_since_last_success === "number" &&
+    offer.days_since_last_success > MAX_FRESH_DAYS
+  ) {
+    return true;
+  }
+  if (isStaleTimestamp(offer.last_verified_at, MAX_FRESH_DAYS)) {
+    return true;
+  }
+  return false;
+}
+
+export function isOfferReliable(offer: SimplyCodesOffer): boolean {
+  if (isOfferStaleOrFailing(offer)) return false;
+  if (offer.verified !== true) return false;
+  if (typeof offer.success_rate !== "number" || offer.success_rate < 0.5) {
+    return false;
+  }
+  if (typeof offer.attempts === "number" && offer.attempts < 3) {
+    return false;
+  }
+  return true;
+}
+
 export interface GiftValueSignal {
   status: ValueVerdict;
   badgeLabel: string;
@@ -62,9 +107,7 @@ export function formatFutureEndsOn(endsOn?: string | null): string | null {
 
 function getBestVerifiedDiscount(offers: SimplyCodesOffer[]): string | null {
   const verified = offers.filter(
-    (o) =>
-      o.verified &&
-      !(o.success_rate === 0 && (o.checkout_tests ?? o.attempts ?? 0) > 0)
+    (o) => o.verified === true && !isOfferStaleOrFailing(o)
   );
   if (verified.length === 0) return null;
 
@@ -125,6 +168,14 @@ export function evaluateGiftValue(
     verification.verdict === "VERIFIED_OK" &&
     (verification.workingCount ?? 0) > 0
   ) {
+    if (isStaleTimestamp(verification.lastVerifiedAt, MAX_FRESH_DAYS)) {
+      return {
+        status: "watch_later",
+        badgeLabel: "Watch Later · Stale store check",
+        freshnessHint,
+        bestDiscountLabel: null,
+      };
+    }
     const count = verification.workingCount ?? 0;
     return {
       status: "buy_now",
@@ -204,8 +255,8 @@ export function downloadWatchlistReminderIcs(
 
   const summary =
     items.length === 1
-      ? `Buy or Bye: Re-check deals for ${items[0].title.slice(0, 48)}`
-      : `Buy or Bye: Re-check ${items.length} watched holiday gifts`;
+      ? `GiftForward: Re-check deals for ${items[0].title.slice(0, 48)}`
+      : `GiftForward: Re-check ${items.length} watched holiday gifts`;
 
   const lines = items.map((i) => {
     const v = verifications[i.merchant];
@@ -217,17 +268,17 @@ export function downloadWatchlistReminderIcs(
   });
 
   const description = [
-    `Re-check live SimplyCodes promo codes on Buy or Bye (scheduled ${reasonLabel}):`,
+    `Re-check live SimplyCodes promo codes on GiftForward (scheduled ${reasonLabel}):`,
     ...lines,
   ].join("\n");
 
   const ics = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Buy or Bye//Holiday Gift Watchlist//EN",
+    "PRODID:-//GiftForward//Holiday Gift Watchlist//EN",
     "CALSCALE:GREGORIAN",
     "BEGIN:VEVENT",
-    `UID:buyorbye-${Date.now()}@buyorbye.local`,
+    `UID:giftforward-${Date.now()}@giftforward.local`,
     `DTSTAMP:${toIcsUtc(new Date())}`,
     `DTSTART:${toIcsUtc(targetDate)}`,
     `DTEND:${toIcsUtc(endDate)}`,
@@ -243,8 +294,8 @@ export function downloadWatchlistReminderIcs(
   a.href = url;
   a.download =
     items.length === 1
-      ? `buy-or-bye-${items[0].merchant.replace(/[^a-z0-9]/gi, "-")}.ics`
-      : "buy-or-bye-watchlist.ics";
+      ? `giftforward-${items[0].merchant.replace(/[^a-z0-9]/gi, "-")}.ics`
+      : "giftforward-watchlist.ics";
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
