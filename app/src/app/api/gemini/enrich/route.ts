@@ -5,7 +5,9 @@ import type { LivePriceResult, McpTraceEntry } from "@/lib/types";
 
 const GEMINI_MODELS = [
   "gemini-4-neon",
+  "gemini-4-neon-preview",
   "gemini-3.8-flash",
+  "gemini-2.5-flash-lite",
   "gemini-2.5-flash",
 ] as const;
 
@@ -95,6 +97,44 @@ function localParseWish(raw: string, childName?: string, ageGroup?: string) {
   };
 }
 
+async function discoverAvailableModels(apiKey: string): Promise<string[]> {
+  try {
+    const res = await fetch(
+      "https://generativelanguage.googleapis.com/v1beta/models",
+      {
+        headers: { "x-goog-api-key": apiKey },
+        cache: "no-store",
+      }
+    );
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>;
+    };
+    const names = (data.models ?? [])
+      .filter((m) =>
+        (m.supportedGenerationMethods ?? []).includes("generateContent")
+      )
+      .map((m) => (m.name || "").replace(/^models\//, ""))
+      .filter(Boolean);
+    // Prioritize neon first, then gemini-4/3/2.5 flash models
+    return names.sort((a, b) => {
+      const score = (n: string) =>
+        n.includes("neon")
+          ? 0
+          : n.includes("gemini-4")
+          ? 1
+          : n.includes("gemini-3")
+          ? 2
+          : n.includes("flash")
+          ? 3
+          : 4;
+      return score(a) - score(b);
+    });
+  } catch {
+    return [];
+  }
+}
+
 async function callGeminiWithFallback(
   apiKey: string,
   prompt: string,
@@ -105,19 +145,24 @@ async function callGeminiWithFallback(
   json?: Record<string, unknown>;
   errorText?: string;
 }> {
-  let lastError = "";
-  for (const model of GEMINI_MODELS) {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
-      apiKey
-    )}`;
+  const attempts: string[] = [];
+  const discovered = await discoverAvailableModels(apiKey);
+  const candidateModels = Array.from(
+    new Set([
+      ...discovered.filter((m) => /neon|flash/i.test(m)).slice(0, 4),
+      ...GEMINI_MODELS,
+    ])
+  );
+
+  for (const model of candidateModels) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
     const payload: Record<string, unknown> = {
       contents: [{ parts: [{ text: prompt }] }],
     };
     if (useSearch) {
       payload.tools = [{ google_search: {} }];
     }
-    if (model === "gemini-4-neon") {
-      // Keep interactive price lookup snappy while preserving Gemini 4 Neon reasoning + search
+    if (model.includes("neon")) {
       payload.generationConfig = {
         thinkingConfig: { thinkingLevel: "LOW" },
       };
@@ -126,7 +171,10 @@ async function callGeminiWithFallback(
     try {
       const res = await fetch(url, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
         body: JSON.stringify(payload),
         cache: "no-store",
       });
@@ -135,14 +183,16 @@ async function callGeminiWithFallback(
         return { ok: true, modelUsed: model, json };
       }
       const errBody = await res.text();
-      lastError = `${model} HTTP ${res.status}: ${errBody.slice(0, 180)}`;
+      attempts.push(`${model}:${res.status}`);
 
-      // If thinkingConfig isn't accepted by endpoint, retry once on gemini-4-neon without thinkingConfig
-      if (model === "gemini-4-neon" && res.status === 400 && payload.generationConfig) {
+      if (model.includes("neon") && res.status === 400 && payload.generationConfig) {
         delete payload.generationConfig;
         const retryRes = await fetch(url, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": apiKey,
+          },
           body: JSON.stringify(payload),
           cache: "no-store",
         });
@@ -150,13 +200,26 @@ async function callGeminiWithFallback(
           const json = (await retryRes.json()) as Record<string, unknown>;
           return { ok: true, modelUsed: model, json };
         }
-        lastError = `${model} retry HTTP ${retryRes.status}: ${(await retryRes.text()).slice(0, 180)}`;
+        attempts.push(`${model}-retry:${retryRes.status}`);
+      }
+
+      // If quota exceeded (429) on Google Search grounding, try next model
+      if (attempts.length >= 6) {
+        return {
+          ok: false,
+          errorText: `Models tried [${attempts.join(", ")}] — last error: ${errBody.slice(0, 220)}`,
+        };
       }
     } catch (e) {
-      lastError = `${model}: ${e instanceof Error ? e.message : "network error"}`;
+      attempts.push(
+        `${model}:${e instanceof Error ? e.message.slice(0, 40) : "err"}`
+      );
     }
   }
-  return { ok: false, errorText: lastError };
+  return {
+    ok: false,
+    errorText: `No available Gemini model succeeded [${attempts.join(", ")}]. Check billing/quota on your GEMINI_API_KEY in Google AI Studio.`,
+  };
 }
 
 export async function POST(req: Request) {
@@ -246,7 +309,7 @@ Return ONLY valid JSON with keys:
       return NextResponse.json({ item: fallback });
     }
 
-    // Live price check via Gemini 4 Neon + Google Search grounding
+    // Live price check via Gemini 4 Neon (or best available model) + Google Search grounding
     const title = (body.title || "").trim();
     const merchant = (body.merchant || "").trim();
     if (!title) {
@@ -278,7 +341,7 @@ Respond concisely in 3 short sentences:
       return NextResponse.json({
         data: {
           available: false,
-          notice: `Live price lookup unavailable (${gemRes.errorText || "Gemini API error"}).`,
+          notice: `Live price lookup unavailable — ${gemRes.errorText || "Gemini API error"}`,
         } as LivePriceResult,
       });
     }
