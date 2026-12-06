@@ -111,6 +111,7 @@ export interface VerifyCodeData {
 
 export interface LivePriceResult {
   available: boolean;
+  modelUsed?: string;
   summary?: string;
   estimatedPrice?: string;
   sources?: Array<{ title: string; url: string }>;

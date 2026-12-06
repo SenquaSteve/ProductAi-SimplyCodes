@@ -3,6 +3,12 @@ import { getAxiomsConfig } from "@/lib/env";
 import { inferKnownCategorySlug } from "@/lib/mcp";
 import type { LivePriceResult, McpTraceEntry } from "@/lib/types";
 
+const GEMINI_MODELS = [
+  "gemini-4-neon",
+  "gemini-3.8-flash",
+  "gemini-2.5-flash",
+] as const;
+
 function extractDomainFromText(text: string): string | null {
   const urlMatch = text.match(/https?:\/\/([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/);
   if (urlMatch) {
@@ -28,6 +34,8 @@ const KNOWN_BRAND_DOMAINS: Array<[RegExp, string, string]> = [
   [/best\s*buy/i, "bestbuy.com", "Best Buy"],
   [/gamestop/i, "gamestop.com", "GameStop"],
   [/sephora/i, "sephora.com", "Sephora"],
+  [/ulta/i, "ulta.com", "Ulta Beauty"],
+  [/dsw/i, "dsw.com", "DSW"],
   [/casper/i, "casper.com", "Casper"],
   [/bose/i, "bose.com", "Bose"],
   [/nike/i, "nike.com", "Nike"],
@@ -87,6 +95,70 @@ function localParseWish(raw: string, childName?: string, ageGroup?: string) {
   };
 }
 
+async function callGeminiWithFallback(
+  apiKey: string,
+  prompt: string,
+  useSearch: boolean
+): Promise<{
+  ok: boolean;
+  modelUsed?: string;
+  json?: Record<string, unknown>;
+  errorText?: string;
+}> {
+  let lastError = "";
+  for (const model of GEMINI_MODELS) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+      apiKey
+    )}`;
+    const payload: Record<string, unknown> = {
+      contents: [{ parts: [{ text: prompt }] }],
+    };
+    if (useSearch) {
+      payload.tools = [{ google_search: {} }];
+    }
+    if (model === "gemini-4-neon") {
+      // Keep interactive price lookup snappy while preserving Gemini 4 Neon reasoning + search
+      payload.generationConfig = {
+        thinkingConfig: { thinkingLevel: "LOW" },
+      };
+    }
+
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        cache: "no-store",
+      });
+      if (res.ok) {
+        const json = (await res.json()) as Record<string, unknown>;
+        return { ok: true, modelUsed: model, json };
+      }
+      const errBody = await res.text();
+      lastError = `${model} HTTP ${res.status}: ${errBody.slice(0, 180)}`;
+
+      // If thinkingConfig isn't accepted by endpoint, retry once on gemini-4-neon without thinkingConfig
+      if (model === "gemini-4-neon" && res.status === 400 && payload.generationConfig) {
+        delete payload.generationConfig;
+        const retryRes = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+          cache: "no-store",
+        });
+        if (retryRes.ok) {
+          const json = (await retryRes.json()) as Record<string, unknown>;
+          return { ok: true, modelUsed: model, json };
+        }
+        lastError = `${model} retry HTTP ${retryRes.status}: ${(await retryRes.text()).slice(0, 180)}`;
+      }
+    } catch (e) {
+      lastError = `${model}: ${e instanceof Error ? e.message : "network error"}`;
+    }
+  }
+  return { ok: false, errorText: lastError };
+}
+
 export async function POST(req: Request) {
   try {
     const body = (await req.json()) as {
@@ -106,11 +178,75 @@ export async function POST(req: Request) {
       if (!rawInput) {
         return NextResponse.json({ error: "rawInput is required" }, { status: 400 });
       }
-      const parsed = localParseWish(rawInput, body.childName, body.ageGroup);
-      return NextResponse.json({ item: parsed });
+      const fallback = localParseWish(rawInput, body.childName, body.ageGroup);
+
+      if (!geminiApiKey) {
+        return NextResponse.json({ item: fallback });
+      }
+
+      const parsePrompt = `Parse this holiday kid's gift wish or URL into strict JSON (no markdown fences):
+Input: "${rawInput}"
+Return ONLY valid JSON with keys:
+- "title": clean product name
+- "merchant": exact US storefront domain (e.g. "melissaanddoug.com", "dsw.com", "target.com", "us.yotoplay.com", "bestbuy.com", "gamestop.com", "lego.com")
+- "merchantDisplay": human store name
+- "estimatedPrice": integer US dollar estimate
+- "ageGroup": e.g. "Age 6" or "Kid"
+- "consultQuestion": 1 short sentence of what to verify before buying this gift`;
+
+      const res = await callGeminiWithFallback(geminiApiKey, parsePrompt, false);
+      if (res.ok && res.json) {
+        try {
+          const candidates =
+            (res.json.candidates as Array<Record<string, unknown>> | undefined) ?? [];
+          const parts =
+            ((candidates[0]?.content as { parts?: Array<{ text?: string }> } | undefined)
+              ?.parts ?? []);
+          const rawText = parts.map((p) => p.text || "").join("").trim();
+          const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+          if (jsonMatch) {
+            const parsed = JSON.parse(jsonMatch[0]) as Record<string, unknown>;
+            const title = String(parsed.title || fallback.title);
+            const merchant = String(parsed.merchant || fallback.merchant)
+              .replace(/^https?:\/\//, "")
+              .replace(/^www\./, "")
+              .split("/")[0]
+              .toLowerCase();
+            const categorySlug = inferKnownCategorySlug(title) || fallback.categorySlug;
+            return NextResponse.json({
+              item: {
+                ...fallback,
+                title,
+                merchant,
+                merchantDisplay: String(
+                  parsed.merchantDisplay || fallback.merchantDisplay
+                ),
+                estimatedPrice:
+                  Number(parsed.estimatedPrice) || fallback.estimatedPrice,
+                ageGroup:
+                  body.ageGroup?.trim() ||
+                  String(parsed.ageGroup || fallback.ageGroup),
+                categorySlug,
+                topicQuery: title,
+                consultQuestion: String(
+                  parsed.consultQuestion || fallback.consultQuestion
+                ),
+                tag: categorySlug
+                  ? categorySlug.replace(/-/g, " ")
+                  : fallback.tag,
+              },
+              modelUsed: res.modelUsed,
+            });
+          }
+        } catch {
+          // fall back cleanly to local parser
+        }
+      }
+
+      return NextResponse.json({ item: fallback });
     }
 
-    // Live price check via Gemini + Google Search grounding
+    // Live price check via Gemini 4 Neon + Google Search grounding
     const title = (body.title || "").trim();
     const merchant = (body.merchant || "").trim();
     if (!title) {
@@ -121,56 +257,52 @@ export async function POST(req: Request) {
       const data: LivePriceResult = {
         available: false,
         notice:
-          "Live web price search needs GEMINI_API_KEY in .env (Axioms Truth Graph & SimplyCodes MCP calls do not include live SKU prices, and are running 100% live).",
+          "Live web price search needs GEMINI_API_KEY in environment variables (Axioms Truth Graph & SimplyCodes MCP calls do not include live SKU prices).",
       };
       return NextResponse.json({ data });
     }
 
     const started = Date.now();
-    const prompt = `Find the current December 2026 US retail price for "${title}" (especially at ${merchant || "major US stores"}).
-Reply in 2 concise sentences:
-1) State the current live price range and which US retailers have it in stock right now.
-2) Note any return window or bundle tip for holiday gift donors.
-Do not invent promo codes.`;
+    const prompt = `Search the live web for the current December 2026 US retail price of "${title}" (primary store: ${
+      merchant || "major US retailers"
+    }).
+Respond concisely in 3 short sentences:
+1) Live price right now at ${merchant || "the primary store"} and 1-2 competing US retailers (with exact dollar prices found).
+2) Holiday return window or gift-receipt tip for donors buying this store.
+3) Never invent promo codes or fake discounts—only report observed retail prices.`;
 
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiApiKey)}`;
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        tools: [{ google_search: {} }],
-      }),
-      cache: "no-store",
-    });
-
+    const gemRes = await callGeminiWithFallback(geminiApiKey, prompt, true);
     const latencyMs = Date.now() - started;
-    if (!res.ok) {
-      const errText = await res.text();
+
+    if (!gemRes.ok || !gemRes.json) {
       return NextResponse.json({
         data: {
           available: false,
-          notice: `Gemini live price check returned HTTP ${res.status}: ${errText.slice(0, 180)}`,
+          notice: `Live price lookup unavailable (${gemRes.errorText || "Gemini API error"}).`,
         } as LivePriceResult,
       });
     }
 
-    const json = (await res.json()) as Record<string, unknown>;
-    const candidates = (json.candidates as Array<Record<string, unknown>> | undefined) ?? [];
+    const json = gemRes.json;
+    const candidates =
+      (json.candidates as Array<Record<string, unknown>> | undefined) ?? [];
     const first = candidates[0] ?? {};
-    const content = (first.content as { parts?: Array<{ text?: string }> } | undefined) ?? {};
+    const content =
+      (first.content as { parts?: Array<{ text?: string }> } | undefined) ?? {};
     const summary = (content.parts ?? [])
       .map((p) => p.text || "")
       .join(" ")
       .trim();
 
-    const gm = (first.groundingMetadata as Record<string, unknown> | undefined) ?? {};
+    const gm =
+      (first.groundingMetadata as Record<string, unknown> | undefined) ?? {};
     const chunks =
-      (gm.groundingChunks as Array<{ web?: { title?: string; uri?: string } }> | undefined) ??
-      [];
+      (gm.groundingChunks as
+        | Array<{ web?: { title?: string; uri?: string } }>
+        | undefined) ?? [];
     const sources = chunks
       .map((c) => ({
-        title: c.web?.title || "Source",
+        title: c.web?.title || "Retail Source",
         url: c.web?.uri || "",
       }))
       .filter((s) => s.url)
@@ -180,6 +312,7 @@ Do not invent promo codes.`;
 
     const data: LivePriceResult = {
       available: true,
+      modelUsed: gemRes.modelUsed,
       summary: summary || "No live price summary returned.",
       estimatedPrice: priceHit ? priceHit[0] : undefined,
       sources,
@@ -188,9 +321,9 @@ Do not invent promo codes.`;
     const trace: McpTraceEntry = {
       id: `${Date.now()}-gem`,
       server: "gemini",
-      endpoint: "gemini-2.5-flash + google_search",
+      endpoint: `${gemRes.modelUsed} + google_search`,
       tool: "google_search_live_price",
-      args: { title, merchant },
+      args: { title, merchant, model: gemRes.modelUsed },
       latencyMs,
       timestamp: new Date().toISOString(),
       cached: false,

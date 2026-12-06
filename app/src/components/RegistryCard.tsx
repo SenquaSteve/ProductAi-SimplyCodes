@@ -824,17 +824,29 @@ export function RegistryCard({
       {/* Expandable Panel: Gemini Live Price Search */}
       {activeTab === "price" && (
         <div className="border-t border-amber-100 bg-amber-50/40 px-5 py-4">
-          <div className="flex items-center gap-1.5 text-xs font-bold text-amber-950">
-            <Sparkles className="h-4 w-4 text-amber-600" />
-            Live Retail Price Check (Gemini Search Grounding)
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-amber-950">
+              <Sparkles className="h-4 w-4 text-amber-600" />
+              Live Retail Price Check (Google Search Grounding)
+            </div>
+            {priceData?.modelUsed && (
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-900">
+                {priceData.modelUsed}
+              </span>
+            )}
           </div>
           {loadingPrice ? (
             <div className="mt-2.5 flex items-center gap-2 text-xs text-amber-800">
               <Loader2 className="h-4 w-4 animate-spin" />
-              Searching live December 2026 retail prices…
+              Searching live December 2026 retail prices with Gemini 4 Neon…
             </div>
           ) : priceData?.available ? (
             <div className="mt-2.5 space-y-2 text-xs text-stone-800">
+              {priceData.estimatedPrice && (
+                <div className="inline-flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-emerald-800 shadow-2xs ring-1 ring-amber-200/80">
+                  Live Price Spotted: {priceData.estimatedPrice}
+                </div>
+              )}
               <p className="leading-relaxed">{priceData.summary}</p>
               {priceData.sources && priceData.sources.length > 0 && (
                 <div className="flex flex-wrap gap-1.5 pt-1">
@@ -856,7 +868,7 @@ export function RegistryCard({
           ) : (
             <p className="mt-2 text-xs leading-relaxed text-amber-900/90">
               {priceData?.notice ||
-                "Live price check unavailable. Add GEMINI_API_KEY in .env to enable Google Search grounding."}
+                "Live price check unavailable. Add GEMINI_API_KEY in Vercel Environment Variables."}
             </p>
           )}
         </div>
