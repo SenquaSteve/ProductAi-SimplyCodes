@@ -295,7 +295,7 @@ export function RegistryCard({
       <div className="p-5 pb-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#0F3D2E] px-2.5 py-0.5 text-xs font-semibold text-white">
+            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--season-deep)] px-2.5 py-0.5 text-xs font-semibold text-white">
               <Gift className="h-3 w-3 text-emerald-300" />
               {item.childName} · {item.ageGroup}
             </span>
@@ -451,7 +451,7 @@ export function RegistryCard({
             }
             className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
               activeTab === "deals"
-                ? "bg-[#0F3D2E] text-white"
+                ? "bg-[var(--season-deep)] text-white"
                 : isVerifiedOk
                 ? "bg-emerald-600 text-white hover:bg-emerald-700"
                 : "bg-stone-100 text-stone-700 hover:bg-stone-200"
@@ -721,7 +721,7 @@ export function RegistryCard({
                               href={offer.reveal_url}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#0F3D2E] px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-900"
+                              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[var(--season-deep)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-900"
                             >
                               Reveal Code
                               <ExternalLink className="h-3 w-3" />

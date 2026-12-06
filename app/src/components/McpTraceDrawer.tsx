@@ -29,7 +29,7 @@ export function McpTraceDrawer({ open, onClose, traces }: Props) {
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-stone-950/35 backdrop-blur-[2px]">
       <div className="flex h-full w-full max-w-lg flex-col bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-stone-200 bg-[#0F3D2E] px-5 py-4 text-white">
+        <div className="flex items-center justify-between border-b border-stone-200 bg-[var(--season-deep)] px-5 py-4 text-white">
           <div className="flex items-center gap-2.5">
             <Activity className="h-5 w-5 text-emerald-300" />
             <div>

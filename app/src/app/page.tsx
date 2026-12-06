@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { McpTraceDrawer } from "@/components/McpTraceDrawer";
 import { RegistryCard } from "@/components/RegistryCard";
+import SeasonBar from "@/components/SeasonBar";
 import {
   INITIAL_REGISTRY_ITEMS,
   QUICK_ADD_PRESETS,
@@ -291,10 +292,10 @@ export default function HomePage() {
   return (
     <div className="min-h-screen pb-20">
       {/* Top Navigation */}
-      <header className="sticky top-0 z-30 border-b border-stone-200/80 bg-[#FAF9F6]/90 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-stone-200/80 bg-[var(--season-paper)]/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0F3D2E] text-white shadow-xs">
+            <div className="flex h-9 w-9 items-center justify-center season-dark rounded-xl bg-[var(--season-deep)] text-white shadow-xs">
               <Gift className="h-5 w-5 text-emerald-300" />
             </div>
             <div>
@@ -329,7 +330,7 @@ export default function HomePage() {
 
             <button
               onClick={() => setDrawerOpen(true)}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#0F3D2E] px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-emerald-950"
+              className="inline-flex items-center gap-2 season-dark rounded-xl bg-[var(--season-deep)] px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-[var(--season-deeper)]"
             >
               <Activity className="h-3.5 w-3.5 text-emerald-300" />
               Live MCP Proof
@@ -341,9 +342,11 @@ export default function HomePage() {
         </div>
       </header>
 
+      <SeasonBar />
+
       <main className="mx-auto max-w-6xl px-4 pt-6 sm:px-6">
         {/* Hero Banner */}
-        <section className="rounded-3xl bg-[#0F3D2E] p-6 text-white shadow-lg sm:p-8">
+        <section className="season-hero season-dark rounded-3xl p-6 text-white shadow-lg sm:p-8">
           <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
             <div className="max-w-2xl">
               <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-emerald-200">
@@ -354,7 +357,7 @@ export default function HomePage() {
                     }, ${registryInfo?.state || "CA"} (MyRegistry #${registryId})`
                   : "Westside Kids Holiday Giving Tree · Curated Toys & Baby Essentials"}
               </div>
-              <h1 className="mt-3 text-2xl font-extrabold tracking-tight sm:text-3xl">
+              <h1 className="season-display mt-3 text-[28px] leading-[1.15] sm:text-4xl">
                 The right charity gift, with receipts—pay less only where
                 it&apos;s proven.
               </h1>
@@ -427,7 +430,7 @@ export default function HomePage() {
                 onClick={() => setSourceMode("myregistry")}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
                   sourceMode === "myregistry"
-                    ? "bg-[#0F3D2E] text-white shadow-xs"
+                    ? "bg-[var(--season-deep)] text-white shadow-xs"
                     : "text-stone-600 hover:text-stone-900"
                 }`}
               >
@@ -438,7 +441,7 @@ export default function HomePage() {
                 onClick={() => setSourceMode("curated")}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
                   sourceMode === "curated"
-                    ? "bg-[#0F3D2E] text-white shadow-xs"
+                    ? "bg-[var(--season-deep)] text-white shadow-xs"
                     : "text-stone-600 hover:text-stone-900"
                 }`}
               >
@@ -542,7 +545,7 @@ export default function HomePage() {
                 <button
                   type="submit"
                   disabled={addingWish || !wishInput.trim()}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-950 disabled:opacity-50"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--season-deep)] px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-950 disabled:opacity-50"
                 >
                   <Plus className="h-4 w-4" />
                   Add &amp; Verify Live
