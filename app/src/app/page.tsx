@@ -43,6 +43,8 @@ const DEFAULT_REGISTRY_ID = 379873; // Children's Action Network SantaCAN (LA)
 
 interface StoreCode {
   percent: number;
+  /** False when the percent code is listed by SimplyCodes but has not passed its tests yet. */
+  percentProven: boolean;
   dollarsOff: number;
   minOrder: number;
 }
@@ -62,6 +64,7 @@ interface BudgetPlan {
   listedTotal: number;
   afterTotal: number;
   extras: Array<{ merchant: string; dollarsOff: number; minOrder: number }>;
+  unproven: string[];
 }
 
 function money(n: number): string {
@@ -121,6 +124,7 @@ function planBudget(
     listedTotal: picks.reduce((sum, p) => sum + p.listed, 0),
     afterTotal: picks.reduce((sum, p) => sum + p.after, 0),
     extras: [],
+    unproven: [],
   };
 }
 
@@ -466,7 +470,7 @@ export default function HomePage() {
   // One code lookup per store, remembered for the session, never one per gift.
   async function bestStoreCode(merchant: string): Promise<StoreCode> {
     if (merchant in storeCodesRef.current) return storeCodesRef.current[merchant];
-    const best: StoreCode = { percent: 0, dollarsOff: 0, minOrder: 0 };
+    const best: StoreCode = { percent: 0, percentProven: false, dollarsOff: 0, minOrder: 0 };
     try {
       const res = await fetch("/api/mcp/checkout", {
         method: "POST",
@@ -477,13 +481,25 @@ export default function HomePage() {
       if (json.trace) pushTrace(json.trace);
       const offers: SimplyCodesOffer[] = json.data?.offers ?? [];
       for (const o of offers) {
+        // Only a code that covers the whole store can be applied to any gift.
+        if (o.storewide !== true || o.status === "red") continue;
         const proven = o.verified === true || o.status === "green";
-        // Only count a code that covers the whole store and has worked at
-        // least half the time it was tried.
         const reliable = typeof o.success_rate === "number" && o.success_rate >= 0.5;
-        if (!proven || !reliable || o.storewide !== true) continue;
         const pct = Number(o.percent_off);
-        if (pct > 0 && pct < 100) best.percent = Math.max(best.percent, pct);
+        // A percent code counts unless its tests have all failed. One that has
+        // not passed yet is counted but labelled as not yet proven.
+        if (pct > 0 && pct < 100 && o.success_rate !== 0) {
+          const isProven = proven && reliable;
+          if (
+            (isProven && !best.percentProven) ||
+            (isProven === best.percentProven && pct > best.percent)
+          ) {
+            best.percent = pct;
+            best.percentProven = isProven;
+          }
+        }
+        // Dollar-off codes are only offered when proven and reliable.
+        if (!proven || !reliable) continue;
         const dollars = Number((o as { amount_off?: number }).amount_off) / 100;
         if (dollars > 0 && dollars > best.dollarsOff) {
           const min = /minimum order:?\s*\$(\d+(?:\.\d+)?)/i.exec(o.title || "");
@@ -525,6 +541,7 @@ export default function HomePage() {
       // extra to try and are not counted in the totals.
       const byStore: Record<string, number> = {};
       for (const p of next.picks) byStore[p.merchant] = (byStore[p.merchant] ?? 0) + p.after;
+      next.unproven = stores.filter((m) => codes[m].percent > 0 && !codes[m].percentProven);
       next.extras = Object.entries(byStore)
         .filter(([m, subtotal]) => {
           const c = codes[m];
@@ -910,6 +927,7 @@ export default function HomePage() {
                             {money(p.listed)} listed, about{" "}
                             <span className="font-semibold text-stone-900">{money(p.after)}</span> with a{" "}
                             {p.percent}% code
+                            {plan.unproven.includes(p.merchant) ? " (not yet proven)" : ""}
                           </>
                         ) : (
                           <span className="font-semibold text-stone-900">{money(p.listed)}</span>
@@ -926,8 +944,9 @@ export default function HomePage() {
                 ))}
                 <p className="mt-3 text-xs leading-relaxed text-stone-500">
                   These are estimates. Prices are the ones on the charity&rsquo;s list and can differ at the
-                  store. A code is only counted when SimplyCodes has proven it, it applies to the whole store and
-                  it has worked at least half the times it was tried. It can still fail at checkout. Open &ldquo;Show working codes&rdquo; on a
+                  store. A code is only counted when SimplyCodes lists it for the whole store and its tests
+                  have not all failed. One marked &ldquo;not yet proven&rdquo; is listed but has not passed a test yet. Any
+                  code can fail at checkout, and then that gift costs its listed price. Open &ldquo;Show working codes&rdquo; on a
                   gift to get the code.
                 </p>
               </div>
