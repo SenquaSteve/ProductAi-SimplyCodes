@@ -312,9 +312,10 @@ export function RegistryCard({
 
   // "Pay less only where it's proven": drop codes that failed every recorded checkout test.
   const allOffers = checkout?.offers ?? [];
-  const shownOffers = allOffers.filter(
-    (o) => !(o.success_rate === 0 && (o.checkout_tests ?? o.attempts ?? 0) > 0)
-  );
+  const shownOffers = allOffers
+    .filter((o) => !(o.success_rate === 0 && (o.checkout_tests ?? o.attempts ?? 0) > 0))
+    // Most reliable code first, so the first one a donor sees is the best bet.
+    .sort((a, b) => (b.success_rate ?? -1) - (a.success_rate ?? -1));
   const hiddenOffers = allOffers.length - shownOffers.length;
 
   return (
@@ -328,7 +329,7 @@ export function RegistryCard({
       {/* Card Header */}
       <div className="p-5 pb-4">
         {/* Buy Now / Watch Later Value Signal Bar */}
-        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="mb-3 flex items-start justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
             {valueSignal.status === "buy_now" ? (
               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-900">
@@ -358,7 +359,7 @@ export function RegistryCard({
               type="button"
               onClick={() => onToggleWatch(item.id)}
               aria-pressed={isWatched}
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
+              className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
                 isWatched
                   ? "bg-amber-500 text-white hover:bg-amber-600"
                   : "border border-stone-300 bg-white text-stone-600 hover:border-amber-500 hover:text-amber-800"
@@ -476,19 +477,20 @@ export function RegistryCard({
         </p>
 
         {/* Three questions a donor asks, then the claim */}
-        <div className="mt-3.5 flex flex-wrap items-center gap-2">
+        <div className="mt-4 space-y-2">
+          <div className="grid grid-cols-3 gap-2">
           {(
             [
-              ["truth", "Is it a good gift?", runTruthConsult],
-              ["deals", isVerifiedOk ? "Show working codes" : "Check for codes", runCheckoutResolve],
-              ["price", "Check the price", runLivePrice],
+              ["truth", "Good gift?", runTruthConsult],
+              ["deals", "Promo codes", runCheckoutResolve],
+              ["price", "Live price", runLivePrice],
             ] as const
           ).map(([tab, label, run]) => (
             <button
               key={tab}
               aria-expanded={activeTab === tab}
               onClick={() => (activeTab === tab ? setActiveTab(null) : run())}
-              className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+              className={`inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-xl px-2 py-2 text-xs font-semibold transition ${
                 activeTab === tab
                   ? "bg-[var(--season-deep)] text-white"
                   : "border border-stone-300 bg-white text-stone-800 hover:border-[var(--season-deep)]"
@@ -498,11 +500,12 @@ export function RegistryCard({
               {activeTab === tab ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
             </button>
           ))}
+          </div>
           {!claiming ? (
   <button
               onClick={() => onToggleClaim(item.id)}
               aria-pressed={item.claimed}
-              className={`ml-auto inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+              className={`flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-[13px] font-semibold transition ${
                 item.claimed
                   ? "bg-emerald-700 text-white hover:bg-emerald-800"
                   : "bg-[var(--season-accent)] text-white hover:brightness-110"
@@ -512,24 +515,24 @@ export function RegistryCard({
               {item.claimed ? "Claimed" : "Claim this gift"}
             </button>
           ) : claiming.loading ? (
-            <span className="ml-auto inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold border border-stone-200 bg-stone-50 text-stone-500">
+            <span className="flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-[13px] font-semibold border border-stone-200 bg-stone-50 text-stone-500">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
               Checking claims
             </span>
           ) : claim?.mine ? (
-            <span className="ml-auto inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold bg-emerald-700 text-white">
+            <span className="flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-[13px] font-semibold bg-emerald-700 text-white">
               <Check className="h-3.5 w-3.5" />
               Claimed by you
             </span>
           ) : claim ? (
-            <span className="ml-auto inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold bg-stone-200 text-stone-700">
+            <span className="flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-[13px] font-semibold bg-stone-200 text-stone-700">
               <Check className="h-3.5 w-3.5" />
               Claimed by {claim.by}
             </span>
           ) : !claiming.signedIn ? (
             <a
               href="/sign-in"
-              className="ml-auto inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold bg-[var(--season-accent)] text-white transition hover:brightness-110"
+              className="flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-[13px] font-semibold bg-[var(--season-accent)] text-white transition hover:brightness-110"
             >
               <HeartHandshake className="h-3.5 w-3.5" />
               Sign in to claim
@@ -538,7 +541,7 @@ export function RegistryCard({
             <button
               onClick={claiming.onClaim}
               disabled={claiming.busy}
-              className="ml-auto inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold bg-[var(--season-accent)] text-white transition hover:brightness-110 disabled:opacity-60"
+              className="flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-[13px] font-semibold bg-[var(--season-accent)] text-white transition hover:brightness-110 disabled:opacity-60"
             >
               {claiming.busy ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -755,12 +758,26 @@ export function RegistryCard({
             </div>
           ) : checkout ? (
             <div className="mt-3 space-y-3">
-              {checkout.capsule && (
-                <div className="rounded-xl border border-emerald-200/80 bg-white p-3 text-xs leading-relaxed text-stone-700">
-                  <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-emerald-700">
-                    SimplyCodes says
-                  </div>
-                  {checkout.capsule}
+              {shownOffers.length > 0 && (
+                <div className="rounded-xl border border-stone-200 bg-white p-3.5">
+                  <ol className="list-decimal space-y-1 pl-4 text-xs leading-relaxed text-stone-700">
+                    <li>Press &ldquo;Reveal code&rdquo; on the first code below and copy it.</li>
+                    <li>
+                      Buy the gift through MyRegistry, so it ships to the charity and comes off the list.
+                    </li>
+                    <li>Paste the code at the store&rsquo;s checkout. If it fails, try the next one.</li>
+                  </ol>
+                  {item.purchaseUrl && (
+                    <a
+                      href={item.purchaseUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-800 hover:border-[var(--season-deep)]"
+                    >
+                      Buy on MyRegistry
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
                 </div>
               )}
 
@@ -773,7 +790,7 @@ export function RegistryCard({
 
               {shownOffers.length > 0 ? (
                 <div className="space-y-2">
-                  {shownOffers.map((offer) => {
+                  {shownOffers.map((offer, offerIndex) => {
                     const ratePct =
                       typeof offer.success_rate === "number"
                         ? Math.round(offer.success_rate * 100)
@@ -794,6 +811,11 @@ export function RegistryCard({
                                     : "bg-amber-400"
                                 }`}
                               />
+                              {offerIndex === 0 && shownOffers.length > 1 && (
+                                <span className="rounded bg-[var(--season-deep)] px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                                  Best bet
+                                </span>
+                              )}
                               <span className="text-xs font-bold text-stone-900">
                                 {offer.title}
                               </span>
@@ -902,8 +924,14 @@ export function RegistryCard({
                 </div>
               )}
 
-              {/* Inline Promo Code BS Checker */}
-              <div className="rounded-xl border border-stone-200 bg-white p-3">
+              <details className="rounded-xl border border-stone-200 bg-white p-3">
+                <summary className="cursor-pointer text-xs font-semibold text-stone-700">
+                  More: test your own code, and what SimplyCodes says
+                </summary>
+                {checkout.capsule && (
+                  <p className="mt-2.5 text-xs leading-relaxed text-stone-600">{checkout.capsule}</p>
+                )}
+              <div className="mt-2.5">
                 <form
                   onSubmit={handleVerifyPromoCode}
                   className="flex flex-wrap items-center gap-2"
@@ -944,6 +972,7 @@ export function RegistryCard({
                   </div>
                 )}
               </div>
+              </details>
 
               <p className="text-[10px] text-stone-500">
                 {checkout.attributionNote}

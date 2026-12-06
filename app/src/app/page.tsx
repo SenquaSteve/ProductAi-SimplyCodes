@@ -695,14 +695,14 @@ export default function HomePage() {
               ) : (
                 <a
                   href="/sign-in"
-                  className="rounded-xl bg-[var(--season-deep)] px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90"
+                  className="whitespace-nowrap rounded-xl bg-[var(--season-deep)] px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90"
                 >
-                  Sign in or sign up
+                  Sign in<span className="hidden sm:inline">&nbsp;or sign up</span>
                 </a>
               ))}
           <button
             onClick={() => setDrawerOpen(true)}
-            className="inline-flex items-center gap-2 rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50"
+            className="inline-flex items-center whitespace-nowrap gap-2 rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50"
             title="Every live call this page has made to MyRegistry, Axioms and SimplyCodes"
           >
             <Activity className="h-3.5 w-3.5" />
