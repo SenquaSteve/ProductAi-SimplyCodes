@@ -19,3 +19,6 @@ venv/
 .idea/
 .vscode/
 *.log
+
+# Local dev data (gift claims file store, caches)
+.cache/
